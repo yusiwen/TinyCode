@@ -1313,3 +1313,17 @@ func TestCompareSessionsFromTheCLI(t *testing.T) {
 		}
 	}
 }
+
+// TestParseTwoIDs pins the two-id flag grammar --rename-session and --reparent
+// share. Session ids cannot contain spaces, so whitespace is the separator and
+// anything other than two tokens is refused.
+func TestParseTwoIDs(t *testing.T) {
+	if a, b, err := parseTwoIDs("--reparent", "child parent@2"); err != nil || a != "child" || b != "parent@2" {
+		t.Errorf("parseTwoIDs = (%q, %q, %v), want (child, parent@2, nil)", a, b, err)
+	}
+	for _, value := range []string{"", "one", "one two three"} {
+		if _, _, err := parseTwoIDs("--rename-session", value); err == nil || !strings.Contains(err.Error(), "needs two ids") {
+			t.Errorf("parseTwoIDs(%q) error = %v, want a usage refusal", value, err)
+		}
+	}
+}
