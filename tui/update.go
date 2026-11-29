@@ -222,22 +222,32 @@ func (m *TuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.input.SetCursor(len(cmd))
 					return m, nil
 				}
+				// A query that matches no command is a command with arguments:
+				// close the palette and let this Enter submit the line through
+				// the normal path below. Swallowing it inserted a newline
+				// instead, so "/fork @1 half" typed at human speed could never
+				// run (the "/" alone opens the palette; the space then leaves
+				// nothing to select).
+				m.cmdPalette = false
+				m.cmdPaletteInput = ""
+				m.cmdPaletteSel = 0
 			case tea.KeyEscape, tea.KeyCtrlC:
 				m.cmdPalette = false
 				m.cmdPaletteInput = ""
 				m.cmdPaletteSel = 0
 				m.input.SetValue("")
 				return m, nil
+			default:
+				// Typing — update textarea and sync filter
+				m.input, _ = m.input.Update(msg)
+				val := strings.TrimPrefix(strings.TrimLeft(m.input.Value(), "/"), " ")
+				m.cmdPaletteInput = val
+				m.cmdPaletteSel = 0
+				if val == "" {
+					m.cmdPalette = false
+				}
+				return m, nil
 			}
-			// Typing — update textarea and sync filter
-			m.input, _ = m.input.Update(msg)
-			val := strings.TrimPrefix(strings.TrimLeft(m.input.Value(), "/"), " ")
-			m.cmdPaletteInput = val
-			m.cmdPaletteSel = 0
-			if val == "" {
-				m.cmdPalette = false
-			}
-			return m, nil
 		}
 
 		// Dialog mode — intercept keyboard before normal input
@@ -1249,7 +1259,8 @@ Commands:
   /model         Switch provider/model
   /sessions      List saved sessions
   /session       List the branch forest, or switch to a session
-  /fork [label]  Branch the conversation, and switch to the branch
+  /fork [@n] [label]  Branch at message n (default: the newest), and switch to it
+  /fork ?             List the fork points
   /compare <a> <b>  Compare two branches
   /verbose       Toggle verbose output
   /thinking      Toggle thinking display
@@ -1296,30 +1307,40 @@ Mouse:
 		m.messages = append(m.messages, chatMessage{Role: "system", Content: i18n.T("Verbose mode %s", s)})
 		m.autoScroll()
 	case "/fork":
-		parts := strings.Fields(cmd)
-		label := ""
-		if len(parts) > 1 {
-			label = parts[1]
-		}
 		if m.currentBranch == "" {
-			m.messages = append(m.messages, chatMessage{Role: "system", Content: i18n.T("No active session to fork. Start a conversation first.")})
-			m.autoScroll()
+			m.appendSystem(i18n.T("No active session to fork. Start a conversation first."))
 			return m, nil
 		}
-		branch, err := m.sessionStore.Fork(m.currentBranch, len(m.messages), label)
+		at, label, list, err := parseForkArgs(strings.Fields(cmd)[1:])
 		if err != nil {
-			m.messages = append(m.messages, chatMessage{Role: "system", Content: i18n.T("Fork error: %v", err)})
-			m.autoScroll()
+			m.appendSystem(err.Error())
+			return m, nil
+		}
+		if list {
+			m.appendSystem(formatForkPoints(m.messages))
+			return m, nil
+		}
+		forkAt := at
+		if forkAt < 0 {
+			forkAt = len(m.messages)
+		}
+		if forkAt > len(m.messages) {
+			m.appendSystem(i18n.T("Fork point @%d is past the last message; this session has %d (/fork ? lists them).", forkAt, len(m.messages)))
+			return m, nil
+		}
+		// Persist first: @n counts the transcript on screen, and Fork reads the
+		// parent from disk, so a notice that was not written yet would be clamped
+		// away and the branch would silently start earlier than asked.
+		m.saveBranchSession()
+		branch, err := m.sessionStore.Fork(m.currentBranch, forkAt, label)
+		if err != nil {
+			m.appendSystem(i18n.T("Fork error: %v", err))
 			return m, nil
 		}
 		// The branch carries the shared prefix, the task list and the goal; its
 		// goal arrives disarmed, because no file carries activation.
 		m.adoptSession(branch)
-		m.messages = append(m.messages, chatMessage{
-			Role:    "system",
-			Content: i18n.T("Created branch: %s (forked at message %d from %s)", branch.ID, branch.ForkAt, branch.ParentSessionID),
-		})
-		m.autoScroll()
+		m.appendSystem(i18n.T("Created branch: %s (forked at message %d from %s)", branch.ID, branch.ForkAt, branch.ParentSessionID))
 	case "/session":
 		parts := strings.Fields(cmd)
 		if len(parts) < 2 {
