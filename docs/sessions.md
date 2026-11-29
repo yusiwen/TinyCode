@@ -6,8 +6,8 @@ the branch link; writes go through a temporary file and a rename, so a crash can
 transcript behind, and the file is created `0600`.
 
 The CLI can resume (`--resume`), list (`--list-sessions`), search (`--search-sessions`), export
-(`--export-session`), branch (`--fork`), compare (`--compare`) and delete (`--delete-session`) a
-session. The TUI owns the interactive side: `/session` switches, `/fork` branches and `/compare`
+(`--export-session`), branch (`--fork`), compare (`--compare`), rename (`--rename-session`), re-parent
+(`--reparent`) and delete (`--delete-session`) a session. The TUI owns the interactive side: `/session` switches, `/fork` branches and `/compare`
 relates two branches. This page documents the branch view and the comparison; the file format is the
 `session.Session` struct.
 
@@ -100,9 +100,25 @@ point recorded below it, the number of identical leading messages and each side'
 message. The two ids are split on whitespace — no session id can contain a space — and anything else
 (two ids too few, an unknown session, a session compared with itself) is refused.
 
+## Renaming and re-parenting
+
+Both change files, not a live conversation, so both are command-line operations.
+
+`--rename-session "<id> <new-id>"` rewrites the file name and the `id` field, and re-links every
+session whose `parent_session` named the old id — in one operation, because a rename that left a
+branch pointing at the old id would silently orphan it. It refuses an unknown id, an id that is
+already taken, and an id `session.ValidateID` rejects; every refusal happens before the first write.
+Children keep their own ids: the id is not the link, and a branch whose name was built from the old
+id still points at the renamed parent through `parent_session`.
+
+`--reparent "<id> <parent>[@<n>]"` records a new link and fork point. Without `@n` the fork point is
+the parent's newest saved message. It refuses a missing session, self-parenting, a cycle, and a point
+below 1 or past the parent's messages. The transcripts are **not** rewritten: after a re-parent the
+branch can disagree with its link, and `/compare` or `--compare` reports that from the transcripts
+instead of the link papering over it.
+
 ## What this does not do
 
 - **No merge.** A branch is a separate conversation; the tree shows the relationship, not a way to
   combine two.
-- **No rename or re-parent.** The link is whatever the file records; edit the file to change it.
 - **No remote sessions.** The forest is one directory on one machine.

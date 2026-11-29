@@ -98,7 +98,7 @@ are about.
 | H1 | No i18n | Delivered — #350 |
 | H2 | Command checks are heuristics, not a boundary | Delivered — #352 |
 | H3 | No branch visualisation | Delivered — #347 |
-| H4 | Branch handling ends at the split: no address, no CLI, no re-parent, no reach | In progress — #372 S1, #379 S2 delivered 2026-11-29 |
+| H4 | Branch handling ends at the split: no address, no CLI, no re-parent, no reach | In progress — #372 S1, #379 S2, #381 S3 delivered 2026-11-29 |
 
 ## Provenance and method
 
@@ -1203,8 +1203,11 @@ says how to record and refresh one — and a
   the number is addressable; an unusable point is refused rather than clamped, and the parent is
   written just before the fork, so the number agrees with the screen. Then
   [#379](https://github.com/yusiwen/TinyCode/issues/379) — S2 (`--fork <id>[@<n>]` and
-  `--compare "<a> <b>"`), **delivered 2026-11-29** over the same `session` calls. S3–S4 are recorded
-  here and have no issue; each gets one when it is picked up.
+  `--compare "<a> <b>"`), **delivered 2026-11-29** over the same `session` calls. Then
+  [#381](https://github.com/yusiwen/TinyCode/issues/381) — S3 (`--rename-session` and `--reparent`),
+  **delivered 2026-11-29**: a rename moves the file, rewrites the id and re-links every child, and a
+  re-parent records a new link and fork point without rewriting a transcript. S4 is recorded here and
+  has no issue; it gets one when E2 makes it reachable.
 - **Gap**: a branch can only be taken at the newest message, and only from inside the terminal UI; the
   link a fork writes cannot be corrected afterwards, and a session directory cannot be shared between
   machines. The storage layer is not the limit — `Store.Fork` already accepts any fork point — so S1 is
@@ -1221,13 +1224,17 @@ says how to record and refresh one — and a
   [#379](https://github.com/yusiwen/TinyCode/issues/379)): `--fork <id>[@<n>] [--label <name>]` prints the
   new branch id and exits; `--compare "<a> <b>"` prints the same block `/compare` does. n counts the
   saved messages, since the CLI has no live transcript, and an unusable point is refused, not clamped.
-- **S3 — re-parent and rename**: rewrite `parent_session`, `fork_at` and the id under validation,
-  instead of the documented "edit the file to change it".
+- **S3 — re-parent and rename** (**delivered 2026-11-29**,
+  [#381](https://github.com/yusiwen/TinyCode/issues/381)): `--rename-session "<id> <new-id>"` moves the
+  file, rewrites the `id` and re-links every child in one operation; `--reparent "<id> <parent>[@<n>]"`
+  records a new link and fork point. Both refuse a taken or illegal id, self-parenting, a cycle and a
+  point outside the parent's messages before writing anything, and neither rewrites a transcript — a
+  disagreement with the new link is what `/compare` reports.
 - **S4 — reach**: a session directory more than one machine can use. Depends on E2; it is not part of
   E2 because the forest, the ids and the fork point are session concerns.
 - **Not planned**: merging two transcripts. A conversation has no merge semantics — no base to
-  three-way merge against and no conflict to resolve — so what is implementable is S3. Recorded so the
-  boundary is not re-filed as a gap.
+  three-way merge against and no conflict to resolve — so S3 (re-parenting) is what was implementable,
+  and it is delivered. Recorded so the boundary is not re-filed as a gap.
 - **Effort** (estimates, not measured): S1 ~½ d; S2 ~1 d; S3 ~1 d; S4 unknown until E2 exists.
 
 ---

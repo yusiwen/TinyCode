@@ -9,6 +9,18 @@ back to its change and tests.
 
 ## Unreleased
 
+### Renaming a session and re-parenting a branch
+
+The link a fork writes was final: `docs/sessions.md` said to edit the JSON by hand, which meant a
+rename had to update every child's `parent_session` by hand too, or silently orphan its branches.
+`--rename-session "<id> <new-id>"` moves the file, rewrites the `id` field and re-links every child in
+one operation, and `--reparent "<id> <parent>[@<n>]"` records a new link and fork point.
+
+Neither touches the transcripts. A re-parented branch can disagree with its link, and that is what
+`/compare` and `--compare` report — from the transcripts, not from the link. Both refuse what would
+make the forest inconsistent (a taken or illegal id, self-parenting, a cycle, a point outside the
+parent's messages) before writing anything.
+
 ### Branching and comparing without a terminal
 
 `--fork <id>[@<n>] [--label <name>]` creates a branch and prints its id, and `--compare "<a> <b>"`
