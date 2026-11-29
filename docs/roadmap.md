@@ -98,7 +98,7 @@ are about.
 | H1 | No i18n | Delivered — #350 |
 | H2 | Command checks are heuristics, not a boundary | Delivered — #352 |
 | H3 | No branch visualisation | Delivered — #347 |
-| H4 | Branch handling ends at the split: no address, no CLI, no re-parent, no reach | In progress — #372: S1 delivered 2026-11-29 |
+| H4 | Branch handling ends at the split: no address, no CLI, no re-parent, no reach | In progress — #372 S1, #379 S2 delivered 2026-11-29 |
 
 ## Provenance and method
 
@@ -1199,10 +1199,12 @@ says how to record and refresh one — and a
 ### H4 — Branch handling ends at the split: no address, no CLI, no re-parent, no reach
 
 - **Picked up**: [#372](https://github.com/yusiwen/TinyCode/issues/372) — S1 (`/fork @<n>` and `/fork ?`),
-  **delivered 2026-11-29**. `@n` keeps the first n messages and the listing names the point it takes, so
-  the number is addressable; an unusable point is refused rather than clamped, and the parent is written
-  just before the fork, so the number agrees with the screen. S2–S4 are recorded here and have no issue;
-  each gets one when it is picked up.
+  **delivered 2026-11-29**: `@n` keeps the first n messages and the listing names the point it takes, so
+  the number is addressable; an unusable point is refused rather than clamped, and the parent is
+  written just before the fork, so the number agrees with the screen. Then
+  [#379](https://github.com/yusiwen/TinyCode/issues/379) — S2 (`--fork <id>[@<n>]` and
+  `--compare "<a> <b>"`), **delivered 2026-11-29** over the same `session` calls. S3–S4 are recorded
+  here and have no issue; each gets one when it is picked up.
 - **Gap**: a branch can only be taken at the newest message, and only from inside the terminal UI; the
   link a fork writes cannot be corrected afterwards, and a session directory cannot be shared between
   machines. The storage layer is not the limit — `Store.Fork` already accepts any fork point — so S1 is
@@ -1215,8 +1217,10 @@ says how to record and refresh one — and a
   lists the indices with a one-line preview, because an index the user cannot see is not addressable.
   Bare `/fork` keeps forking at the newest message, and an out-of-range index is refused instead of
   clamped.
-- **S2 — CLI parity**: `--fork <id>@<n> [--label l]` and `--compare a b` over the same `session` calls,
-  so taking a branch and comparing two do not require a terminal device.
+- **S2 — CLI parity** (**delivered 2026-11-29**,
+  [#379](https://github.com/yusiwen/TinyCode/issues/379)): `--fork <id>[@<n>] [--label <name>]` prints the
+  new branch id and exits; `--compare "<a> <b>"` prints the same block `/compare` does. n counts the
+  saved messages, since the CLI has no live transcript, and an unusable point is refused, not clamped.
 - **S3 — re-parent and rename**: rewrite `parent_session`, `fork_at` and the id under validation,
   instead of the documented "edit the file to change it".
 - **S4 — reach**: a session directory more than one machine can use. Depends on E2; it is not part of

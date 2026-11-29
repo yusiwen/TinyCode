@@ -9,6 +9,18 @@ back to its change and tests.
 
 ## Unreleased
 
+### Branching and comparing without a terminal
+
+`--fork <id>[@<n>] [--label <name>]` creates a branch and prints its id, and `--compare "<a> <b>"`
+prints the same block `/compare` does — the nearest common ancestor, the fork point, the identical
+prefix and each side's first differing message. The comparison formatter moved out of the TUI so one
+function answers both surfaces, and the fork path reuses `Store.Fork`.
+
+`@n` counts messages kept, as it does in the TUI, but it counts the **file**: there is no live
+transcript on this path, so a run that has not been written yet is not part of the count. An unusable
+point is refused instead of clamped, a label already in use is refused rather than clobbered, and
+`--label` without `--fork` is an error rather than a silently ignored flag.
+
 ### A branch switch repaints the screen, and `/fork @n` gets its black-box gate
 
 `adoptSession` replaced every message when a fork or a `/session` switch adopted a session, but it

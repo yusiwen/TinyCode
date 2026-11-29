@@ -6,9 +6,10 @@ the branch link; writes go through a temporary file and a rename, so a crash can
 transcript behind, and the file is created `0600`.
 
 The CLI can resume (`--resume`), list (`--list-sessions`), search (`--search-sessions`), export
-(`--export-session`) and delete (`--delete-session`) a session. The TUI owns the interactive side:
-`/session` switches, `/fork` branches and `/compare` relates two branches. This page documents the
-branch view and the comparison; the file format is the `session.Session` struct.
+(`--export-session`), branch (`--fork`), compare (`--compare`) and delete (`--delete-session`) a
+session. The TUI owns the interactive side: `/session` switches, `/fork` branches and `/compare`
+relates two branches. This page documents the branch view and the comparison; the file format is the
+`session.Session` struct.
 
 ## Branches
 
@@ -75,6 +76,29 @@ sent — role, name, tool-call identity and content. Reasoning is not compared b
 
 A session compared with itself is refused, as is an id that is not in the store; both print one line
 and leave the transcript untouched.
+
+## From the command line
+
+Branching and comparing do not need the terminal UI: a script, a cron job or a machine with no
+terminal uses the same storage calls.
+
+`--fork <id>[@<n>] [--label <name>]` creates a branch and prints its id:
+
+```bash
+./bin/tinycode --fork TUI-20260101-000000@7 --label fast
+# Created branch: TUI-20260101-000000-fast (forked at message 7 from TUI-20260101-000000)
+```
+
+Without `@n` the fork point is the newest saved message. n counts messages kept, 1-based, and counts
+what the **file** holds: unlike `/fork @n`, the CLI has no live transcript, so a run whose result has
+not been written yet is not part of the count (the TUI writes at the end of every run). An unusable
+point — below 1, past the last message, or malformed — is refused and nothing is written; a label
+already in use is refused by `Store.Fork` rather than clobbered.
+
+`--compare "<a> <b>"` prints the same block `/compare` prints: the nearest common ancestor, the fork
+point recorded below it, the number of identical leading messages and each side's first differing
+message. The two ids are split on whitespace — no session id can contain a space — and anything else
+(two ids too few, an unknown session, a session compared with itself) is refused.
 
 ## What this does not do
 
