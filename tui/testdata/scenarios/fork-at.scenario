@@ -1,0 +1,34 @@
+# /fork @n takes a branch at a chosen message, and /fork ? is the address that
+# makes n usable: a number the user cannot see is not addressable. The fixture
+# (tui/testdata/fixtures/TUI-20260102-000000-goal.json, two messages) is copied
+# into a private session directory inside the open command, so this scenario
+# neither depends on nor changes what the other scenarios see.
+#
+# A resume appends "Resumed session: ..." as a message of its own, so the panel
+# lists three points here; the unit tests pin the numbering against a known
+# list, and this scenario proves the sequence on a real terminal.
+open --dir . --size 120x30 --env HOME=/tmp/tinyscen-home-fork-at --env TERM=xterm-256color --env COLORTERM=truecolor --env CLICOLOR_FORCE=1 --env NO_COLOR -- /bin/sh -c 'chmod -R u+w /tmp/tinyscen-home-fork-at 2>/dev/null; rm -rf /tmp/tinyscen-home-fork-at; mkdir -p /tmp/tinyscen-home-fork-at/.tinycode /tmp/tinyscen-home-fork-at/sessions && cp tui/testdata/fixtures/TUI-20260102-000000-goal.json /tmp/tinyscen-home-fork-at/sessions/ && ./bin/tinycode --resume=TUI-20260102-000000-goal --api-key=scenario --base-url=http://127.0.0.1:9/v1 --model=scenario --session-dir=/tmp/tinyscen-home-fork-at/sessions --log-level=error'
+wait --text "scenario-goal-answer" --timeout 20s
+wait --text "Type your request" --timeout 20s
+# The address: every message once, numbered the way @n counts.
+send --text "/fork ?"
+wait --text "/fork \?" --timeout 10s
+send --key enter
+wait --text "keeps the first n" --timeout 10s
+# The branch: the first message only, and it becomes the current one.
+send --text "/fork @1 half"
+wait --text "/fork @1 half" --timeout 10s
+send --key enter
+wait --text "TUI-20260102-000000-goal-half" --timeout 10s
+wait --text "forked at message 1" --timeout 10s
+# The tree shows the branch under the fixture, and the branch holds one message.
+send --text "/session"
+wait --text "/session" --timeout 10s
+send --key enter
+wait --text "1 msgs, forked at 1" --timeout 10s
+screenshot /tmp/tinyscen-shots/fork-at-120x30.png --scale 2
+send --key ctrl+c
+wait --text "Press Ctrl\+C again to quit" --timeout 15s
+send --key ctrl+c
+wait-exit 20s
+expect-exit 0
