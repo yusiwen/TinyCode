@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -75,6 +76,9 @@ func newRootCmd() *cobra.Command {
 	var undoLast bool
 	var lang string
 	var imagePaths []string
+	var forkTarget string
+	var forkLabel string
+	var comparePair string
 
 	rootCmd := &cobra.Command{
 		Use:     "tinycode",
@@ -495,6 +499,26 @@ func newRootCmd() *cobra.Command {
 				return nil
 			}
 
+			if forkTarget != "" {
+				branch, err := forkSessionFromCLI(store, forkTarget, forkLabel)
+				if err != nil {
+					return err
+				}
+				fmt.Println(i18n.T("Created branch: %s (forked at message %d from %s)", branch.ID, branch.ForkAt, branch.ParentSessionID))
+				return nil
+			}
+			if forkLabel != "" {
+				return fmt.Errorf("--label is only meaningful with --fork")
+			}
+			if comparePair != "" {
+				out, err := compareSessionsFromCLI(store, comparePair)
+				if err != nil {
+					return err
+				}
+				fmt.Println(out)
+				return nil
+			}
+
 			if listTrajectories {
 				return printTrajectories(&cfg, 20)
 			}
@@ -704,6 +728,9 @@ func newRootCmd() *cobra.Command {
 	rootCmd.Flags().BoolVar(&listTrajectories, "trajectories", false, "List the newest run trajectories")
 	rootCmd.Flags().StringVar(&showTrajectory, "trajectory", "", "Print one run trajectory as JSONL")
 	rootCmd.Flags().StringVar(&searchSessions, "search-sessions", "", "Search session content")
+	rootCmd.Flags().StringVar(&forkTarget, "fork", "", `Branch a session and exit: "<id>" or "<id>@<n>" (n keeps the first n messages)`)
+	rootCmd.Flags().StringVar(&forkLabel, "label", "", "Label for --fork's branch (default: <id>-branch-<n>)")
+	rootCmd.Flags().StringVar(&comparePair, "compare", "", `Compare two sessions and exit: "<a> <b>"`)
 	rootCmd.Flags().BoolVar(&listGrants, "list-grants", false, "List persistent path grants and exit")
 	rootCmd.Flags().StringVar(&revokeGrant, "revoke-grant", "", "Revoke a persistent path grant and exit")
 	rootCmd.Flags().BoolVar(&undoLast, "undo", false, "Restore the files the last tool call wrote, and exit")
@@ -1521,6 +1548,71 @@ func printSessionTree(store *session.Store) {
 	session.Walk(roots, func(n *session.Node) {
 		fmt.Printf("  %s\n", sessionTreeLabel(n))
 	})
+}
+
+// parseForkTarget splits --fork's argument. "<id>" forks at the newest message
+// (-1), "<id>@<n>" keeps the first n. Session ids and labels cannot contain "@"
+// (session.ValidateID), so the last "@" is always the separator.
+func parseForkTarget(arg string) (id string, at int, err error) {
+	id = arg
+	at = -1
+	if i := strings.LastIndex(arg, "@"); i >= 0 {
+		id = arg[:i]
+		n, convErr := strconv.Atoi(arg[i+1:])
+		if convErr != nil || n < 1 {
+			return "", 0, fmt.Errorf("invalid fork point %q: use a message number from 1", arg[i:])
+		}
+		at = n
+	}
+	if err := session.ValidateID(id); err != nil {
+		return "", 0, fmt.Errorf("fork target %q: %w", arg, err)
+	}
+	return id, at, nil
+}
+
+// forkSessionFromCLI creates a branch the way /fork @n does, for a person who is
+// not in the TUI. It reads the parent from disk — there is no live transcript on
+// this path — so n counts the messages the last write saved. An unusable point
+// is refused rather than clamped: Store.Fork's clamp is right for an in-memory
+// count and wrong for a number a person typed.
+func forkSessionFromCLI(store *session.Store, target, label string) (*session.Session, error) {
+	id, at, err := parseForkTarget(target)
+	if err != nil {
+		return nil, err
+	}
+	parent, err := store.Load(id)
+	if err != nil {
+		return nil, fmt.Errorf("load session %q: %w", id, err)
+	}
+	if len(parent.Messages) == 0 {
+		return nil, fmt.Errorf("session %q has no messages to fork", id)
+	}
+	if at < 0 {
+		at = len(parent.Messages)
+	}
+	if at > len(parent.Messages) {
+		return nil, fmt.Errorf("fork point %d is past the last message; session %q has %d messages", at, id, len(parent.Messages))
+	}
+	if label != "" {
+		if err := session.ValidateID(label); err != nil {
+			return nil, fmt.Errorf("invalid fork label: %w", err)
+		}
+	}
+	return store.Fork(id, at, label)
+}
+
+// compareSessionsFromCLI parses --compare's "<a> <b>" and renders the same block
+// /compare prints, so the two surfaces cannot drift apart.
+func compareSessionsFromCLI(store *session.Store, pair string) (string, error) {
+	fields := strings.Fields(pair)
+	if len(fields) != 2 {
+		return "", fmt.Errorf("--compare needs two session ids: --compare \"<a> <b>\"")
+	}
+	cmp, err := store.Compare(fields[0], fields[1])
+	if err != nil {
+		return "", err
+	}
+	return tui.FormatComparison(cmp), nil
 }
 
 // sessionTreeLabel is one row of that forest: the columns the flat list had,

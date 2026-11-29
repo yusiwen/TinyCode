@@ -1383,7 +1383,7 @@ Mouse:
 			m.autoScroll()
 			return m, nil
 		}
-		m.messages = append(m.messages, chatMessage{Role: "system", Content: formatComparison(cmp)})
+		m.messages = append(m.messages, chatMessage{Role: "system", Content: FormatComparison(cmp)})
 		m.autoScroll()
 	case "/thinking":
 		if m.config.ShowThinking == nil {

@@ -48,12 +48,13 @@ func sessionTreeText(store *session.Store, current string) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// formatComparison renders /compare: where the two branch chains meet, and where
-// their transcripts stop agreeing. The two are reported separately because they
-// can disagree — a fork copies its parent's transcript, but a drop, a
+// FormatComparison renders /compare -- and the command line's --compare, which
+// must answer the same two questions: where the two branch chains meet, and
+// where their transcripts stop agreeing. The two are reported separately because
+// they can disagree — a fork copies its parent's transcript, but a drop, a
 // compaction or an edited file can leave the records saying something the link
 // does not.
-func formatComparison(c *session.Comparison) string {
+func FormatComparison(c *session.Comparison) string {
 	var b strings.Builder
 	b.WriteString(i18n.T("Branch comparison\n"))
 	fmt.Fprintf(&b, i18n.T("  a  %-30s %s (%d msgs)\n"), c.A.ID, branchTitle(c.A.Title), c.A.MessageCount)
