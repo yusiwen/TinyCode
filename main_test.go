@@ -1183,3 +1183,133 @@ func TestLoadImagesIsTheFlagsContract(t *testing.T) {
 		t.Error("more images than the cap were accepted")
 	}
 }
+
+// TestParseForkTarget pins the --fork argument grammar: "<id>" forks at the
+// newest message and "<id>@<n>" keeps the first n. Session ids cannot contain
+// "@" (session.ValidateID), so the last "@" is always the separator.
+func TestParseForkTarget(t *testing.T) {
+	tests := []struct {
+		arg     string
+		id      string
+		at      int
+		wantErr string
+	}{
+		{arg: "main", id: "main", at: -1},
+		{arg: "main@3", id: "main", at: 3},
+		{arg: "TUI-20260101-000000@12", id: "TUI-20260101-000000", at: 12},
+		{arg: "main@0", wantErr: "invalid fork point"},
+		{arg: "main@x", wantErr: "invalid fork point"},
+		{arg: "main@", wantErr: "invalid fork point"},
+		{arg: "@3", wantErr: "fork target"},
+		{arg: "../evil", wantErr: "fork target"},
+	}
+	for _, tc := range tests {
+		id, at, err := parseForkTarget(tc.arg)
+		if tc.wantErr != "" {
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("parseForkTarget(%q) error = %v, want it to contain %q", tc.arg, err, tc.wantErr)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("parseForkTarget(%q): %v", tc.arg, err)
+			continue
+		}
+		if id != tc.id || at != tc.at {
+			t.Errorf("parseForkTarget(%q) = (%q, %d), want (%q, %d)", tc.arg, id, at, tc.id, tc.at)
+		}
+	}
+}
+
+// forkCLISession writes a parent of n exchanges into dir and returns its store.
+func forkCLISession(t *testing.T, dir, id string, n int) *session.Store {
+	t.Helper()
+	parent := session.New(id, dir)
+	for i := 1; i <= n; i++ {
+		parent.Append(types.Message{Role: types.RoleUser, Content: fmt.Sprintf("message %d", i)})
+	}
+	if err := parent.Flush(); err != nil {
+		t.Fatalf("flush parent: %v", err)
+	}
+	return session.NewStore(dir)
+}
+
+// TestForkSessionFromTheCLI covers --fork end to end at the helper level: the
+// branch holds exactly the first n saved messages, the parent is untouched, and
+// every unusable input is refused instead of written.
+func TestForkSessionFromTheCLI(t *testing.T) {
+	dir := t.TempDir()
+	store := forkCLISession(t, dir, "parent", 4)
+
+	branch, err := forkSessionFromCLI(store, "parent@2", "try")
+	if err != nil {
+		t.Fatalf("fork parent@2: %v", err)
+	}
+	if branch.ID != "parent-try" || branch.ForkAt != 2 || len(branch.Messages) != 2 {
+		t.Errorf("branch = %q at %d with %d messages, want parent-try at 2 with 2", branch.ID, branch.ForkAt, len(branch.Messages))
+	}
+	reloaded, err := store.Load("parent-try")
+	if err != nil || len(reloaded.Messages) != 2 || reloaded.ParentSessionID != "parent" {
+		t.Errorf("the branch was not written as specified: %+v (%v)", reloaded, err)
+	}
+	if parent, err := store.Load("parent"); err != nil || len(parent.Messages) != 4 {
+		t.Errorf("the parent changed: %d messages (%v)", len(parent.Messages), err)
+	}
+
+	newest, err := forkSessionFromCLI(store, "parent", "")
+	if err != nil {
+		t.Fatalf("fork at the newest message: %v", err)
+	}
+	if newest.ForkAt != 4 || len(newest.Messages) != 4 {
+		t.Errorf("newest fork = %d at %d, want all 4", len(newest.Messages), newest.ForkAt)
+	}
+
+	for _, tc := range []struct{ name, target, label, wantErr string }{
+		{"past the end", "parent@9", "", "past the last message"},
+		{"zero", "parent@0", "", "invalid fork point"},
+		{"missing", "nope", "", "load session"},
+		{"bad label", "parent@2", "../evil", "invalid fork label"},
+	} {
+		if _, err := forkSessionFromCLI(store, tc.target, tc.label); err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+			t.Errorf("%s: error = %v, want it to contain %q", tc.name, err, tc.wantErr)
+		}
+	}
+
+	empty := session.New("empty", dir)
+	if err := empty.Flush(); err != nil {
+		t.Fatalf("flush empty: %v", err)
+	}
+	if _, err := forkSessionFromCLI(store, "empty", ""); err == nil || !strings.Contains(err.Error(), "no messages to fork") {
+		t.Errorf("empty session: error = %v, want a refusal", err)
+	}
+}
+
+// TestCompareSessionsFromTheCLI covers --compare: the same block /compare prints,
+// for two related sessions, and a refusal for anything that is not two ids.
+func TestCompareSessionsFromTheCLI(t *testing.T) {
+	dir := t.TempDir()
+	store := forkCLISession(t, dir, "parent", 4)
+	branch, err := store.Fork("parent", 2, "try")
+	if err != nil {
+		t.Fatalf("seed branch: %v", err)
+	}
+	if err := branch.Flush(); err != nil {
+		t.Fatalf("flush branch: %v", err)
+	}
+
+	out, err := compareSessionsFromCLI(store, "parent parent-try")
+	if err != nil {
+		t.Fatalf("compare: %v", err)
+	}
+	for _, want := range []string{"Branch comparison", "a is an ancestor of b", "forked at message 2", "common prefix"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the comparison is missing %q:\n%s", want, out)
+		}
+	}
+
+	for _, pair := range []string{"parent", "parent parent-try extra", "parent nope"} {
+		if _, err := compareSessionsFromCLI(store, pair); err == nil {
+			t.Errorf("compare(%q) succeeded, want a refusal", pair)
+		}
+	}
+}

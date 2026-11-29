@@ -64,7 +64,7 @@ func TestFormatComparisonSeparatesLinkFromTranscript(t *testing.T) {
 		t.Fatalf("compare: %v", err)
 	}
 
-	got := formatComparison(cmp)
+	got := FormatComparison(cmp)
 	for _, want := range []string{
 		"common ancestor  TUI-20260101-000000: a is an ancestor of b",
 		"fork             TUI-20260101-000000-try forked at message 2",
@@ -99,7 +99,7 @@ func TestFormatComparisonReportsIdenticalTranscripts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compare: %v", err)
 	}
-	got := formatComparison(cmp)
+	got := FormatComparison(cmp)
 	if !strings.Contains(got, "transcripts      identical") {
 		t.Errorf("identical transcripts not reported:\n%s", got)
 	}
