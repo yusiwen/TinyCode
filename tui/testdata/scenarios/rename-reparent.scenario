@@ -1,0 +1,28 @@
+# --rename-session and --reparent change files, not a live conversation, so the CLI is
+# their whole surface: this scenario drives the real binary through the four commands
+# and reads what a person reads — the printed lines, the exit codes and the tree.
+#
+# The session directory is private and seeded here, on purpose: the shared
+# /tmp/tinyscen-home belongs to the interactive scenarios, and a rename there would
+# change what a later scenario sees (issue #96).
+#
+# The last command is the refusal: re-parenting the parent under its own child must be
+# a cycle error — CYCLE=1 — and the list after it must be unchanged. Both exit codes are
+# printed by the shell, so the scenario asserts on the real process status, not only on
+# the text the command chose to print.
+open --dir . --size 120x40 --env HOME=/tmp/tinyscen-home-rename --env TERM=xterm-256color --env COLORTERM=truecolor --env CLICOLOR_FORCE=1 --env NO_COLOR -- /bin/sh -c 'D=/tmp/tinyscen-home-rename/sessions; rm -rf /tmp/tinyscen-home-rename; mkdir -p $D; cp tui/testdata/fixtures/TUI-20260102-000000-goal.json $D/; ./bin/tinycode --fork "TUI-20260102-000000-goal@1" --label a --session-dir=$D; echo "FORK=$?"; ./bin/tinycode --rename-session "TUI-20260102-000000-goal TUI-goal-v2" --session-dir=$D; echo "RENAME=$?"; ./bin/tinycode --reparent "TUI-20260102-000000-goal-a TUI-goal-v2@2" --session-dir=$D; echo "REPARENT=$?"; ./bin/tinycode --reparent "TUI-goal-v2 TUI-20260102-000000-goal-a@1" --session-dir=$D 2>/dev/null; echo "CYCLE=$?"; ./bin/tinycode --list-sessions --session-dir=$D; echo "LIST=$?"'
+wait --text "Created branch: TUI-20260102-000000-goal-a \(forked at message 1 from TUI-20260102-000000-goal\)" --timeout 20s
+wait --text "FORK=0" --timeout 10s
+wait --text "Renamed session TUI-20260102-000000-goal to TUI-goal-v2; 1 branches re-linked." --timeout 10s
+wait --text "RENAME=0" --timeout 10s
+wait --text "Re-parented TUI-20260102-000000-goal-a under TUI-goal-v2 \(forked at message 2\)." --timeout 10s
+wait --text "REPARENT=0" --timeout 10s
+wait --text "CYCLE=1" --timeout 10s
+# The tree after the rename and the re-parent: the child under the renamed parent, at
+# the new fork point, with no duplicate parent row.
+wait --text "└─ TUI-20260102-000000-goal-a" --timeout 10s
+wait --text "forked at 2\]" --timeout 10s
+wait --text "LIST=0" --timeout 10s
+screenshot /tmp/tinyscen-shots/rename-reparent-120x40.png --scale 2
+wait-exit 20s
+expect-exit 0
