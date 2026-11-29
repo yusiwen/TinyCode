@@ -354,6 +354,26 @@ func (m *TuiModel) adoptSession(branch *session.Session) {
 	}
 	m.currentBranch = branch.ID
 	m.resetSessionStats()
+	m.resetTranscriptRender()
+}
+
+// resetTranscriptRender drops everything the incremental renderer cached for the
+// transcript that was on screen: the grid, the per-message row counts and dirty
+// flags, the line sources and the buttons. adoptSession replaces every message,
+// and a clean message keeps its rows as they are — without this, a fork or a
+// /session switch left the previous conversation painted under the new one while
+// the status bar already showed the new session.
+func (m *TuiModel) resetTranscriptRender() {
+	m.clearCharSelection()
+	m.selectStart = -1
+	m.selectEnd = -1
+	m.selecting = false
+	m.mouseDrag = false
+	m.grid = nil
+	m.lineSrcs = nil
+	m.activeButtons = nil
+	m.msgRowCount = nil
+	m.msgDirty = nil
 }
 
 // NewTUI creates and returns a new TUI model.

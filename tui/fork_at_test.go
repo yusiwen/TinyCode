@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	viewport "github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/yusiwen/tinycode/session"
 	"github.com/yusiwen/tinycode/types"
@@ -203,5 +204,38 @@ func TestForkPointSurvivesTheCommandPalette(t *testing.T) {
 	}
 	if len(branch.Messages) != 2 || branch.ForkAt != 2 {
 		t.Errorf("branch = %d messages at %d, want the first 2", len(branch.Messages), branch.ForkAt)
+	}
+}
+
+// TestAdoptingASessionRepaintsTheTranscript is the regression guard for the
+// screen a fork or a /session switch leaves behind: adoptSession replaces every
+// message, and the incremental renderer keeps clean rows, so the previous
+// conversation stayed painted while the status bar already named the new one.
+func TestAdoptingASessionRepaintsTheTranscript(t *testing.T) {
+	dir := t.TempDir()
+	seedForkParent(t, dir, "parent", 3)
+	m := newGoalTestTUI(t, dir, "parent")
+	m.ready = true
+	m.width, m.height = 80, 24
+	m.vp = viewport.New(80, 22)
+
+	// Paint the parent's transcript first: the bug is that a repaint reuses it.
+	if got := m.View(); !strings.Contains(got, "message 3") {
+		t.Fatalf("the parent's transcript was not painted:\n%s", got)
+	}
+
+	branch := session.New("parent-try", dir)
+	branch.Append(types.Message{Role: types.RoleUser, Content: "branch-only-line"})
+	if err := branch.Flush(); err != nil {
+		t.Fatalf("flush branch: %v", err)
+	}
+	m.adoptSession(branch)
+
+	got := m.View()
+	if !strings.Contains(got, "branch-only-line") {
+		t.Errorf("the branch's message was not painted:\n%s", got)
+	}
+	if strings.Contains(got, "message 3") {
+		t.Errorf("the previous transcript is still on screen after the switch:\n%s", got)
 	}
 }
