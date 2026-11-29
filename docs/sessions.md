@@ -12,8 +12,18 @@ branch view and the comparison; the file format is the `session.Session` struct.
 
 ## Branches
 
-`/fork [label]` copies the current conversation up to its newest message into a new session and
-switches to it. The new session records two fields the rest of this page is built on:
+`/fork [@n] [label]` copies the conversation into a new session and switches to it. Without `@n` it
+copies everything, up to the newest message; `@n` keeps the first n messages instead. n is 1-based and
+counts what the session holds, so `@3` keeps messages 1 to 3, and the parent is written to disk just
+before the fork, which is what makes the number agree with the screen.
+
+`/fork ?` lists the fork points — the last 20 messages with the number `@n` takes, the role and a
+one-line preview — because a number the user cannot see is not addressable. An unusable point (`@0`,
+`@x`, or a number past the last message) is refused in one line and writes nothing: `Store.Fork` clamps,
+which is right for an in-memory count and wrong for a number someone typed. A bare `/fork 5` still
+means the label `5`, because `@` is not a legal label character, so the two cannot collide.
+
+The new session records two fields the rest of this page is built on:
 
 - `parent_session` — the id it forked from. This is the authoritative link.
 - `fork_at` — the message count at the fork.

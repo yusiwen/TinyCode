@@ -9,6 +9,29 @@ back to its change and tests.
 
 ## Unreleased
 
+### A branch at a chosen message: `/fork @n`, and the listing that makes n usable
+
+`/fork` could only copy the whole conversation. `session.Store.Fork` had taken an arbitrary fork point
+since it was written, but its single caller passed `len(m.messages)`. `/fork @<n> [label]` now keeps the
+first n messages — 1-based, the same quantity the confirmation line already printed ("forked at message
+n") — and `/fork ?` lists the last 20 messages with that number, the role and a one-line preview,
+because a number nobody can see is not addressable.
+
+Three things make the number trustworthy. The parent is persisted before the fork, so `@n` counts the
+transcript on screen rather than the last file write; an unusable point (`@0`, `@x`, a number past the
+end) is refused in one line and writes nothing, because `Store.Fork`'s clamp is right for an in-memory
+count and wrong for a number a person typed; and a bare `/fork 5` still means the label `5`, since `@`
+is not a legal label character. Seven unit tests drive the command; a black-box scenario was written and then
+removed, because this environment's harness could not deliver its trailing Enter
+(a second command's Enter never became a key event, and sending text and Enter in
+one request submitted nothing at all).
+
+The command palette had to be fixed first: `/` on an empty input opens it, and a query with arguments
+matches no command, so Enter was handed to the textarea and inserted a newline — a command with
+arguments typed at human speed could not be submitted at all. A no-match Enter now closes the palette
+and submits the line; selecting from a matching query is unchanged.
+`TestForkPointSurvivesTheCommandPalette` drives the keystrokes and fails when the fix is reverted.
+
 ### The process rubric, twelve labelled attempts, and a recorded no-go for a judge
 
 [`eval/rubric.md`](eval/rubric.md) writes down the dimensions a rule cannot see — evidence gathering, change
