@@ -208,6 +208,14 @@ it, and timed out, which is the flake in #102.
 A fresh session has no branch, so it asserts the "No active session to fork" literal from
 `tui/update.go:1301` and then leaves with `/exit`.
 
+`fork-at` covers the writing side: it copies the two-message goal fixture into a private
+session directory in its own `open` step, resumes it, lists the fork points with `/fork ?`,
+forks with `/fork @1 half`, and asserts the confirmation and the tree line `1 msgs, forked at
+1`. It also caught a defect the unit tests could not see: `adoptSession` replaced every
+message but left the incremental renderer's grid alone, so the screen kept the previous
+conversation while the status bar already named the branch. The screenshot is the evidence
+that the branch's transcript is what is painted.
+
 `diagnostics-command` covers `/diagnostics` when no language server is running — the
 outcome that needs no gopls, so it runs everywhere. The listing it can print instead is
 deliberately **not** asserted: its text cannot be read without gopls, and writing an

@@ -9,6 +9,23 @@ back to its change and tests.
 
 ## Unreleased
 
+### A branch switch repaints the screen, and `/fork @n` gets its black-box gate
+
+`adoptSession` replaced every message when a fork or a `/session` switch adopted a session, but it
+left the incremental renderer's cache alone: the grid, the per-message row counts and dirty flags,
+the line sources and the buttons. Clean messages keep their rows, so the previous conversation stayed
+painted under the new one while the status bar already named the new session — the fork had run, and
+the screen did not show it.
+
+That is why `fork-at.scenario` could not be driven for three CI rounds: it waited for a confirmation
+message that was in the model and never on screen, and a temporary key trace showed the Enter
+arriving normally. `resetTranscriptRender` now drops the cache when a session is adopted, and
+`TestAdoptingASessionRepaintsTheTranscript` fails when the reset is reverted.
+
+With the screen fixed the scenario is a real gate again: it resumes the two-message fixture, lists
+the fork points with `/fork ?`, forks with `/fork @1 half`, asserts the confirmation and the tree line
+`1 msgs, forked at 1`, and keeps the screenshot that shows the branch's own transcript painted.
+
 ### A branch at a chosen message: `/fork @n`, and the listing that makes n usable
 
 `/fork` could only copy the whole conversation. `session.Store.Fork` had taken an arbitrary fork point
