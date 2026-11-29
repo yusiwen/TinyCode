@@ -19,8 +19,8 @@ for the branch-handling gaps (see *Provenance and method*).
 | :--- | ---: | :--- |
 | Delivered | 30 | the entry's **Picked up** line names the issue that landed it |
 | Refuted | 1 | E5 — the capability exists, recorded so it is not re-filed |
-| In progress | 0 | nothing is picked up right now |
-| Not started | 14 | verified gaps; F5, F6, F7 and H4 name a filed issue, the other ten have none |
+| In progress | 1 | H4's S1 is delivered; the rest of H4 is recorded and not started |
+| Not started | 13 | verified gaps; F5, F6 and F7 name a filed issue, the other ten have none |
 | **Total** | **45** | counted by the command below the table |
 
 The count in the Total row is a number written into a document, so one command has to reproduce it — and
@@ -33,7 +33,8 @@ grep -Ec '^[|] [A-H][0-9] [|] .* [|] (Delivered —|Refuted|In progress|Not star
 # 45
 ```
 
-**Open work**: nothing on this roadmap is picked up right now. Off-roadmap work still open is
+**Open work**: H4's S1 is delivered and the rest of H4 is recorded but not started, so nothing else on
+this roadmap is picked up. Off-roadmap work still open is
 [#302](https://github.com/yusiwen/TinyCode/issues/302) — B1's remaining slice, the Hindsight adapter's
 contract against a real deployment — and [#269](https://github.com/yusiwen/TinyCode/issues/269)
 (steering input while a run streams), which is not a roadmap entry. F1 is delivered; its judge became
@@ -43,7 +44,7 @@ finished capability.
 
 **Next, by the reading order**: the first half of that order has been delivered — C4 (the hooks bundle),
 C5, C3, C6 and F1 all landed after it was written — so it is a record of the order, not a plan. What is
-left is the fourteen *Not started* entries: F5 and F6 first (both are consequences of F1's own numbers and
+left is the thirteen *Not started* entries: F5 and F6 first (both are consequences of F1's own numbers and
 neither spends money to diagnose), then the larger D and E items, then G1/G2. B4 is **not** next: it was
 measured on 2026-10-28 and the injected map lost, so it reopens only under the three conditions its entry
 names — the first of which, *a corpus that defeats the baseline*, is what F5 and the step-budget ablation
@@ -97,7 +98,7 @@ are about.
 | H1 | No i18n | Delivered — #350 |
 | H2 | Command checks are heuristics, not a boundary | Delivered — #352 |
 | H3 | No branch visualisation | Delivered — #347 |
-| H4 | Branch handling ends at the split: no address, no CLI, no re-parent, no reach | Not started — #372 |
+| H4 | Branch handling ends at the split: no address, no CLI, no re-parent, no reach | In progress — #372: S1 delivered 2026-11-29 |
 
 ## Provenance and method
 
@@ -141,8 +142,8 @@ authority; read a delivered entry's Gap as the reason it was worth building, not
 tree.
 
 A **Filed** entry names an issue in the tracker and nothing more: the gap is recorded and no work has
-begun. Only a **Picked up** line means someone is building it, which keeps a recorded gap and a
-commitment distinguishable at a glance.
+begun, as F5–F7 show. Only a **Picked up** line means someone is building it, which keeps a recorded gap
+and a commitment distinguishable at a glance.
 
 Every reference was checked against `7e6b017` (83 references, none missing, verified by a sweep
 that was itself mutation-tested: a renamed file and an out-of-range line each make it fail). The
@@ -1197,8 +1198,11 @@ says how to record and refresh one — and a
 
 ### H4 — Branch handling ends at the split: no address, no CLI, no re-parent, no reach
 
-- **Filed**: [#372](https://github.com/yusiwen/TinyCode/issues/372) — 2026-11-28, not started. S1 only;
-  S2–S4 are recorded here and have no issue, and each gets one when it is picked up.
+- **Picked up**: [#372](https://github.com/yusiwen/TinyCode/issues/372) — S1 (`/fork @<n>` and `/fork ?`),
+  **delivered 2026-11-29**. `@n` keeps the first n messages and the listing names the point it takes, so
+  the number is addressable; an unusable point is refused rather than clamped, and the parent is written
+  just before the fork, so the number agrees with the screen. S2–S4 are recorded here and have no issue;
+  each gets one when it is picked up.
 - **Gap**: a branch can only be taken at the newest message, and only from inside the terminal UI; the
   link a fork writes cannot be corrected afterwards, and a session directory cannot be shared between
   machines. The storage layer is not the limit — `Store.Fork` already accepts any fork point — so S1 is

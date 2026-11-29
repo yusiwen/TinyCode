@@ -206,7 +206,7 @@ it, and timed out, which is the flake in #102.
 `fork-command` covers `/fork`, which appends a system message rather than opening a picker
 — an earlier capture only looked like a picker because a `/session` list was still on screen.
 A fresh session has no branch, so it asserts the "No active session to fork" literal from
-`tui/update.go:1119` and then leaves with `/exit`.
+`tui/update.go:1301` and then leaves with `/exit`.
 
 `diagnostics-command` covers `/diagnostics` when no language server is running — the
 outcome that needs no gopls, so it runs everywhere. The listing it can print instead is
