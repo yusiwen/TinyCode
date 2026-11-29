@@ -108,7 +108,12 @@ Three more add the command surface and the input box: `theme-command` (`/theme` 
 single-row input that silently drops the rest fails here), and `list-sessions`
 (`--list-sessions` answers and exits 0 against a throwaway session directory; the
 assertion is a session id rather than the "Available sessions:" header, because the
-list can be longer than the terminal and the header is its first line).
+list can be longer than the terminal and the header is its first line). `rename-reparent`
+is that surface one step further: a single shell `open` runs `--fork`, `--rename-session`,
+`--reparent`, a refused re-parent and `--list-sessions` in order and prints each exit code,
+so the assertions are the codes *and* the printed lines and the tree. A refusal that
+returned 0, or a rename that left the branch pointing at the old id, fails here even though
+every command printed something plausible.
 
 Three more finish the argument-less command family: `model-picker` (`/model` lists the
 providers with a hint line), `skill-list` (`/skill` lists the discovered skills), and

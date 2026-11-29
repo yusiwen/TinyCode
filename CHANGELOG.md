@@ -21,6 +21,10 @@ Neither touches the transcripts. A re-parented branch can disagree with its link
 make the forest inconsistent (a taken or illegal id, self-parenting, a cycle, a point outside the
 parent's messages) before writing anything.
 
+`rename-reparent.scenario` drives the four commands through the real binary in one shell session,
+prints each exit code and asserts it with the printed lines and the resulting tree, so a refusal that
+answered 0 or a rename that orphaned its branch would fail there rather than only in a unit test.
+
 ### Branching and comparing without a terminal
 
 `--fork <id>[@<n>] [--label <name>]` creates a branch and prints its id, and `--compare "<a> <b>"`
