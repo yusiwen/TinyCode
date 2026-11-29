@@ -299,4 +299,12 @@ var chinese = map[string]string{
 	"🔒 Write to %s?":                                            "🔒 写入 %s？",
 	"🔒 [%s] Write to %s?":                                       "🔒 [%s] 写入 %s？",
 	"🤖 TinyCode (model: %s)\n":                                  "🤖 TinyCode（模型：%s）\n",
+	"(empty)":                                                   "（空）",
+	"Fork point @%d is past the last message; this session has %d (/fork ? lists them).": "分叉点 @%d 超出最后一条消息；本会话共有 %d 条（/fork ? 可列出）。",
+	"Fork points (the last %d of %d messages; @n keeps the first n):":                    "分叉点（最后 %d 条，共 %d 条；@n 表示保留前 n 条）：",
+	"Invalid fork point %q: use a message number from /fork ?":                           "无效的分叉点 %q：请使用 /fork ? 列出的消息序号",
+	"Only one fork label is allowed.":                                                    "只允许一个分叉标签。",
+	"Only one fork point is allowed.":                                                    "只允许一个分叉点。",
+	"This session has no messages yet.":                                                  "本会话还没有消息。",
+	"Use /fork ? on its own: it lists the fork points.":                                  "请单独使用 /fork ?：它会列出分叉点。",
 }
