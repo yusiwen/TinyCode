@@ -307,4 +307,6 @@ var chinese = map[string]string{
 	"Only one fork point is allowed.":                                                    "只允许一个分叉点。",
 	"This session has no messages yet.":                                                  "本会话还没有消息。",
 	"Use /fork ? on its own: it lists the fork points.":                                  "请单独使用 /fork ?：它会列出分叉点。",
+	"Renamed session %s to %s; %d branches re-linked.":                                   "已将会话 %s 重命名为 %s；重新链接了 %d 个分支。",
+	"Re-parented %s under %s (forked at message %d).":                                    "已将 %s 挂到 %s 之下（在第 %d 条消息处分叉）。",
 }

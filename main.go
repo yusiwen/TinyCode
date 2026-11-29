@@ -79,6 +79,8 @@ func newRootCmd() *cobra.Command {
 	var forkTarget string
 	var forkLabel string
 	var comparePair string
+	var renameSession string
+	var reparent string
 
 	rootCmd := &cobra.Command{
 		Use:     "tinycode",
@@ -519,6 +521,35 @@ func newRootCmd() *cobra.Command {
 				return nil
 			}
 
+			if renameSession != "" {
+				oldID, newID, err := parseTwoIDs("--rename-session", renameSession)
+				if err != nil {
+					return err
+				}
+				_, relinked, err := store.Rename(oldID, newID)
+				if err != nil {
+					return err
+				}
+				fmt.Println(i18n.T("Renamed session %s to %s; %d branches re-linked.", oldID, newID, relinked))
+				return nil
+			}
+			if reparent != "" {
+				childID, target, err := parseTwoIDs("--reparent", reparent)
+				if err != nil {
+					return err
+				}
+				parentID, at, err := parseForkTarget(target)
+				if err != nil {
+					return err
+				}
+				recorded, err := store.SetParent(childID, parentID, at)
+				if err != nil {
+					return err
+				}
+				fmt.Println(i18n.T("Re-parented %s under %s (forked at message %d).", childID, parentID, recorded))
+				return nil
+			}
+
 			if listTrajectories {
 				return printTrajectories(&cfg, 20)
 			}
@@ -731,6 +762,8 @@ func newRootCmd() *cobra.Command {
 	rootCmd.Flags().StringVar(&forkTarget, "fork", "", `Branch a session and exit: "<id>" or "<id>@<n>" (n keeps the first n messages)`)
 	rootCmd.Flags().StringVar(&forkLabel, "label", "", "Label for --fork's branch (default: <id>-branch-<n>)")
 	rootCmd.Flags().StringVar(&comparePair, "compare", "", `Compare two sessions and exit: "<a> <b>"`)
+	rootCmd.Flags().StringVar(&renameSession, "rename-session", "", `Rename a session and exit: "<id> <new-id>" (branches that named it are re-linked)`)
+	rootCmd.Flags().StringVar(&reparent, "reparent", "", `Re-parent a session and exit: "<id> <parent>[@<n>]"`)
 	rootCmd.Flags().BoolVar(&listGrants, "list-grants", false, "List persistent path grants and exit")
 	rootCmd.Flags().StringVar(&revokeGrant, "revoke-grant", "", "Revoke a persistent path grant and exit")
 	rootCmd.Flags().BoolVar(&undoLast, "undo", false, "Restore the files the last tool call wrote, and exit")
@@ -1599,6 +1632,16 @@ func forkSessionFromCLI(store *session.Store, target, label string) (*session.Se
 		}
 	}
 	return store.Fork(id, at, label)
+}
+
+// parseTwoIDs splits the two-id arguments of --rename-session and --reparent.
+// Session ids cannot contain spaces, so splitting on whitespace is unambiguous.
+func parseTwoIDs(flag, value string) (a, b string, err error) {
+	fields := strings.Fields(value)
+	if len(fields) != 2 {
+		return "", "", fmt.Errorf("%s needs two ids: %s \"<a> <b>\"", flag, flag)
+	}
+	return fields[0], fields[1], nil
 }
 
 // compareSessionsFromCLI parses --compare's "<a> <b>" and renders the same block
