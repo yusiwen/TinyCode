@@ -21,7 +21,7 @@ for the branch-handling gaps, and C9 was recorded on 2026-12-01 when the write g
 | Delivered | 31 | the entry's **Picked up** line names the issue that landed it |
 | Refuted | 1 | E5 — the capability exists, recorded so it is not re-filed |
 | In progress | 1 | H4's S1 is delivered; the rest of H4 is recorded and not started |
-| Not started | 13 | verified gaps; F5, F6 and F7 name a filed issue, the other ten have none |
+| Not started | 13 | verified gaps; F5, F6, F7 and E2 name a filed issue, the other nine have none |
 | **Total** | **46** | counted by the command below the table |
 
 The count in the Total row is a number written into a document, so one command has to reproduce it — and
@@ -84,7 +84,7 @@ are about.
 | D6 | No virtual terminal pane | Not started |
 | D7 | No persistent goal and no continuation driver | Delivered — #259 |
 | E1 | Cannot serve as an MCP server | Not started |
-| E2 | No service mode | Not started |
+| E2 | No service mode | Not started — #385 (design recorded) |
 | E3 | No IDE plugin | Not started |
 | E4 | Trajectories are not persisted in an analysable format | Delivered — #249 |
 | E5 | Refuted: project instruction files *are* loaded | Refuted |
@@ -864,6 +864,10 @@ pinned to the tree of the day each was filed.
 
 ### E2 — No service mode
 
+- **Filed**: [#385](https://github.com/yusiwen/TinyCode/issues/385) — 2026-11-30, not started. The design
+  — exposure, the token, the permission policy for a caller with no terminal, the HTTP surface and the
+  event contract — is recorded in [service-mode.md](service-mode.md); S1 starts once the owner confirms
+  its §9 decisions.
 - **Gap**: no HTTP or SSE API, so an IDE, a web front-end or another orchestrator cannot drive it.
 - **Evidence**: the entry points are the TUI, a one-shot prompt (`main.go`) and the internal
   `__sandbox-exec` launcher subcommand; there is no `serve` command and no `http.ListenAndServe` in
