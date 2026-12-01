@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/yusiwen/tinycode/internal/readstate"
 	"github.com/yusiwen/tinycode/lsp"
 	"github.com/yusiwen/tinycode/tlog"
 	"github.com/yusiwen/tinycode/types"
@@ -102,6 +103,19 @@ func ReadFile() Tool {
 			slice := lines[startIdx:endIdx]
 			actualLines := len(slice)
 
+			// What the model was actually shown, so a later full-file write can
+			// tell a complete view from a window (issue #387). The checksum is
+			// of the whole file: a window is still evidence about this version.
+			// The window is counted the guard's way, without the empty element a
+			// trailing newline leaves in `lines`.
+			if guardTotal := lineCount(string(data)); guardTotal >= 1 {
+				end := startLine + actualLines - 1
+				if end > guardTotal {
+					end = guardTotal
+				}
+				readstate.Note(ctx, path, readstate.Sum(data), startLine, end, guardTotal)
+			}
+
 			var sb strings.Builder
 			if startLine == 1 && actualLines == totalLines {
 				sb.WriteString(fmt.Sprintf("=== %s (%d lines) ===\n", path, totalLines))
@@ -137,7 +151,7 @@ func ReadFile() Tool {
 func WriteFile() Tool {
 	return Tool{
 		Name:        "write_file",
-		Description: "Write content to a file. Creates parent directories if needed. Overwrites existing content.",
+		Description: "Write content to a file. Creates parent directories if needed. Read an existing file before replacing it: an overwrite built from a partial read loses the lines you did not see, and is refused.",
 		Parameters: map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -149,12 +163,17 @@ func WriteFile() Tool {
 					"type":        "string",
 					"description": "Full content to write",
 				},
+				"force": map[string]any{
+					"type":        "boolean",
+					"description": "Overwrite even if this session has not read the whole file. Every unread line is discarded, and the result says so. Use only when the intent is a wholesale replacement.",
+				},
 			},
 			"required": []string{"path", "content"},
 		},
 		Execute: func(ctx context.Context, args map[string]any) (string, error) {
 			path, _ := args["path"].(string)
 			content, _ := args["content"].(string)
+			force, _ := args["force"].(bool)
 			if path == "" {
 				return "", fmt.Errorf("path is required")
 			}
@@ -167,6 +186,15 @@ func WriteFile() Tool {
 			}
 			if denied != "" {
 				return denied, nil
+			}
+
+			// The write guard (issue #387) sits after the fence, because its
+			// verdict needs the target's current bytes read through that fence,
+			// and before every write: a refused call must leave no pre-image, no
+			// baseline and no manifest behind.
+			check, err := guardOverwrite(ctx, safePath, path, []byte(content), force)
+			if err != nil {
+				return "", err
 			}
 
 			if lsp.IsAvailable() {
@@ -186,7 +214,12 @@ func WriteFile() Tool {
 				return "", fmt.Errorf("write %s: %w", path, err)
 			}
 
-			result := fmt.Sprintf("Wrote %d bytes to %s%s", len(content), path, containmentNote())
+			// The write is this session's own view of the file from here on —
+			// it just produced every byte of it — so a second write needs no
+			// re-read in between.
+			readstate.NoteComplete(ctx, path, readstate.Sum([]byte(content)), lineCount(content))
+
+			result := fmt.Sprintf("Wrote %d bytes to %s%s%s", len(content), path, containmentNote(), forcedLoss(check))
 			tlog.Info("fs.write", "done", "file", path, "bytes", len(content))
 
 			// LSP diagnostics: only new errors introduced by this edit

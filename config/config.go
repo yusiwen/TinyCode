@@ -686,9 +686,15 @@ type Config struct {
 	// CheckpointDir is where the pre-images of tool writes are kept, so a write
 	// can be undone. It is deliberately outside the project root: the fence that
 	// confines every tool write then confines the store as well.
-	CheckpointDir string     `json:"checkpoint_dir,omitempty"`
-	LSP           *LSPConfig `json:"lsp,omitempty"`
-	LogLevel      string     `json:"log_level,omitempty"`
+	CheckpointDir string `json:"checkpoint_dir,omitempty"`
+	// WriteGuard is how strictly the file tools refuse a full-file replacement
+	// of a file this session has not read: "off", "partial" (the default) or
+	// "require_read". It is the guard the checkpoint store is not: the store
+	// makes a write recoverable, this keeps an overwrite built from a partial
+	// read from happening at all (issue #387).
+	WriteGuard string     `json:"write_guard,omitempty"`
+	LSP        *LSPConfig `json:"lsp,omitempty"`
+	LogLevel   string     `json:"log_level,omitempty"`
 
 	// Context window and compression
 	ContextLength        int `json:"context_length,omitempty"`
@@ -1063,6 +1069,9 @@ func merge(dst, src Config) Config {
 	}
 	if src.CheckpointDir != "" {
 		dst.CheckpointDir = src.CheckpointDir
+	}
+	if src.WriteGuard != "" {
+		dst.WriteGuard = src.WriteGuard
 	}
 	if src.LogLevel != "" {
 		dst.LogLevel = src.LogLevel

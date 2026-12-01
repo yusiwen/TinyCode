@@ -767,6 +767,10 @@ func (a *Agent) RunWithImages(ctx context.Context, prompt string, images []types
 				}
 
 				var result string
+				// The scope of the call that actually runs, kept so the result
+				// post-processing below can attribute what the harness did to it
+				// (issue #387: a truncated read retracts that call's view).
+				var callScope types.ToolCallScope
 				// A panicking tool must not take down the whole agent: convert
 				// it into an error result for this tool call only.
 				func() {
@@ -825,6 +829,7 @@ func (a *Agent) RunWithImages(ctx context.Context, prompt string, images []types
 								// fields below are the ones only the loop can fill.
 								scope, _ := types.ToolCallScopeFrom(ctx)
 								scope.Tool, scope.Run, scope.Step, scope.Call = t.Name, a.runSerial, step, idx
+								callScope = scope
 								// The task label is set, not inherited: a sub-agent's
 								// calls must not carry the parent's label, and the
 								// default (empty) is the session's own work.
@@ -872,6 +877,9 @@ func (a *Agent) RunWithImages(ctx context.Context, prompt string, images []types
 				isBlock := types.RefusalIsTerminal(result)
 
 				trunc := TruncateOutput(result)
+				// What the model did not receive is not a view it can write
+				// back from (issue #387).
+				noteTruncatedRead(ctx, callScope, tc.Name, tc.Arguments, trunc.OmittedLines)
 
 				toolDuration := time.Duration(0)
 				if a.trajRun != nil {

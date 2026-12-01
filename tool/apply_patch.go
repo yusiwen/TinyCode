@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/yusiwen/tinycode/internal/readstate"
 	"github.com/yusiwen/tinycode/lsp"
 )
 
@@ -70,6 +71,14 @@ func ApplyPatch() Tool {
 			// allowed area (or be approved by the user) before any I/O. The
 			// resolved path replaces the requested one so every later read,
 			// write and delete acts on the checked target.
+			// The guard keys observations on the path the model named, not the
+			// resolved one: resolution includes the run's workspace root, which
+			// read_file never sees (issue #387).
+			requested := make([]string, len(ops))
+			for i := range ops {
+				requested[i] = ops[i].path
+			}
+
 			for i := range ops {
 				safePath, denied, err := CheckPathAccess(ctx, ops[i].path)
 				if err != nil {
@@ -151,7 +160,7 @@ func ApplyPatch() Tool {
 			}
 			var results []opResult
 
-			for _, op := range ops {
+			for i, op := range ops {
 				switch op.typ {
 				case opUpdate:
 					// The read is not optional. Ignoring its error (issue #6) made
@@ -184,6 +193,9 @@ func ApplyPatch() Tool {
 							len(results), err), nil
 					}
 					results = append(results, opResult{path: op.path, applied: "updated", lines: lines, content: content})
+					// Same rule as edit: the change re-anchors the view without
+					// widening it (issue #387).
+					readstate.Reanchor(ctx, requested[i], readstate.Sum([]byte(content)), lineCount(content))
 
 				case opAdd:
 					if err := os.MkdirAll(filepath.Dir(op.path), 0755); err != nil {
@@ -193,6 +205,9 @@ func ApplyPatch() Tool {
 						return fmt.Sprintf("Partial failure after %d ops: %v", len(results), err), nil
 					}
 					results = append(results, opResult{path: op.path, applied: "created", lines: strings.Count(op.newSrc, "\n") + 1})
+					// A created file is entirely this session's own text, so the
+					// session has seen all of it (issue #387).
+					readstate.NoteComplete(ctx, requested[i], readstate.Sum([]byte(op.newSrc)), lineCount(op.newSrc))
 
 				case opDelete:
 					// Through removeSandboxed, not os.Remove: a deletion is a
@@ -202,6 +217,7 @@ func ApplyPatch() Tool {
 						return fmt.Sprintf("Partial failure after %d ops: %v", len(results), err), nil
 					}
 					results = append(results, opResult{path: op.path, applied: "deleted", lines: 0})
+					readstate.Clear(ctx, requested[i])
 				}
 			}
 
