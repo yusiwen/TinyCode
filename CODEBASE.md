@@ -1,6 +1,6 @@
 # TinyCode — CODEBASE Map
 
-> AI coding agent in pure Go. Single binary, Bubble Tea TUI, ReAct agent loop, 25 built-in tools + MCP, LSP diagnostics, session persistence. 1533 test functions + 10 fuzz targets, race-detector clean.
+> AI coding agent in pure Go. Single binary, Bubble Tea TUI, ReAct agent loop, 25 built-in tools + MCP, LSP diagnostics, session persistence. 1549 test functions + 10 fuzz targets, race-detector clean.
 
 ## Quick Reference
 
@@ -13,7 +13,7 @@
 | `internal/notify/` | Completion announcements (roadmap D5): OSC 9 + OSC 777 by default, the platform notifier (osascript/notify-send) when asked, one duration gate, and no sound or Windows path |
 | `internal/netsafe/` | Shared SSRF policy: blocked-IP table, resolve-once + pinned-IP HTTP client, redirect re-validation, validated raw dialing (`DialValidatedContext`), optional loopback allowance |
 | `internal/browserproxy/` | Loopback filtering HTTP proxy for Chromium: validates and pins every hostname the browser contacts (CONNECT tunnels and plain HTTP) |
-| `internal/readstate/` | What a session has read, per session/task/path: the line windows and the checksum they were read at, plus whether a read was truncated before the model saw it. Backs the `write_file` guard (issue #387); in memory, bounded, and deliberately fail-open on unknown state |
+| `internal/readstate/` | What a session has read, per session/task/path: the line windows and the checksum they were read at, plus whether a read was truncated before the model saw it. Backs the `write_file` guard (issue #387); bounded, fail-open on unknown state, and persisted in the session file so a resume keeps it — sub-agent and truncated entries stay behind (issue #389) |
 | `goal/` | The persistent completion objective and the process-local permission to continue it (D7) |
 | `lsp/` | LSP client (JSON-RPC over stdio), 4 tool wrappers, diagnostics |
 | `mcp/` | Native MCP client (stdio + HTTP transports), JSON-RPC 2.0 |
@@ -686,7 +686,7 @@ Not product code, and deliberately small: it answers whether an evaluation signa
 
 ### `session.go`
 
-- **`Session`** struct: `ID`, `Title`, `Preview`, `ModelName`, `CreatedAt`, `UpdatedAt`, `MessageCount`, `ParentSessionID`, `ForkAt int`, `AllowedPaths []string`, `Messages []types.Message`, `Todos []types.TodoItem`, `Goal *goal.Goal`, `dir string` — the task list and the goal are session state, stored beside the transcript; activation is not, so a resumed session is disarmed — the goal is stored here because the session file is the only durable log a resume reads; activation is not, so a resumed session is disarmed
+- **`Session`** struct: `ID`, `Title`, `Preview`, `ModelName`, `CreatedAt`, `UpdatedAt`, `MessageCount`, `ParentSessionID`, `ForkAt int`, `AllowedPaths []string`, `Messages []types.Message`, `Todos []types.TodoItem`, `Goal *goal.Goal`, `Observations []readstate.Observation`, `dir string` — the task list and the goal are session state, stored beside the transcript; activation is not, so a resumed session is disarmed — the goal is stored here because the session file is the only durable log a resume reads; activation is not, so a resumed session is disarmed
 - **`New(id, dir string) *Session`**
 - Methods: `Append(msg types.Message) error`, `Flush() error` (atomic temp-file+rename write, mode 0600, derives title/preview), `ExportMarkdown() string` (takes the session lock while reading messages)
 - **`Store`** struct:
@@ -730,7 +730,7 @@ Not product code, and deliberately small: it answers whether an evaluation signa
 
 ### Session switching (`adoptSession`)
 
-- One function swaps everything a session owns: the transcript, `Agent.History` (rebuilt with `historyFromSession`, so the model's context and the screen agree), the todo list (`Write(branch.Todos, false)` — replace, never merge, so an empty list clears), the goal (`Restore`, which disarms) and the per-session counters. `--resume`, `/session` and `/fork` all go through it, because the defect it replaces (#270) was a switch that replaced the screen and left the rest behind
+- One function swaps everything a session owns: the transcript, `Agent.History` (rebuilt with `historyFromSession`, so the model's context and the screen agree), the todo list (`Write(branch.Todos, false)` — replace, never merge, so an empty list clears), the goal (`Restore`, which disarms), the write guard's record (`readstate.Restore`, which drops any other session's) and the per-session counters. `--resume`, `/session` and `/fork` all go through it, because the defect it replaces (#270) was a switch that replaced the screen and left the rest behind
 
 ### The continuation driver (`tui/goal_driver.go`)
 
@@ -835,7 +835,7 @@ Not product code, and deliberately small: it answers whether an evaluation signa
 - `notifyFinishedCmd(elapsed, what)` — a `tea.Cmd` (never an inline call: the desktop channel spawns a process) that announces a run which outlived `notify`'s threshold; `runStart` is stamped in `beginRun` and is what the elapsed time is measured from
 - `beginRun()`/`finishRun(id)`/`cancelRun()` — one run at a time; Ctrl+C cancels the run's context (and any pending permission) while the status stays streaming until that run's terminal message; every stream message carries a `RunID` and superseded runs are dropped
 - `runAgent(ctx, id, prompt)` — sets StreamCallbacks, runs agent in goroutine, stamps all messages with the run id
-- `persistSession()` — the single save path for `/exit`, `/quit` and double-Ctrl+C; reuses `currentBranch` (preserving `AllowedPaths`) instead of minting a duplicate id
+- `persistSession()` — the single save path for `/exit`, `/quit` and double-Ctrl+C; reuses `currentBranch` (preserving `AllowedPaths`) instead of minting a duplicate id, and `Session.Flush` writes the guard's observations with everything else
 - `generateSessionTitleCmd()` — "title" agent call runs as a `tea.Cmd` (15s timeout) instead of blocking the event loop
 - `lspDiagCmd()` reads `lsp.DiagnosticsSnapshot()` inside a `tea.Cmd` (never on the Update goroutine) and posts `LSPDiagMsg`; it is fired from the existing spinner tick (~10 Hz) and after every tool result, which is what feeds the status-bar `errors: N` counter and `/diagnostics`
 - `/compress` refuses while a run is active (compression must not touch `History` concurrently) and runs the summarizer as a `tea.Cmd` instead of inline: on the Update goroutine a stalled provider froze the whole interface, and the Ctrl+C that would cancel it could never be delivered. `beginCompress`/`finishCompress` hold the compression lifecycle under `runMu` and `beginRun` refuses while it is held, so a run and a compression never touch `History` at once; Ctrl+C cancels the summarizer, and the result message carries the compressed/no-op/cancelled/failed outcome into the status bar. `sessionTokens`/`sessionToolCalls` are maintained from the stream and reset when the transcript is swapped; a `UsageMsg` from a call whose endpoint reported usage replaces the estimate charged to that call (`callTokens`) with the reported total, so the counter is provider-accurate where a provider reports and keeps the estimate where it does not; the same message adds its `CachedPromptTokens` to `sessionCached`, the session's reported cache reads
@@ -958,7 +958,7 @@ User Input (textarea / CLI arg)
 
 ## Testing
 
-- **1533 test functions + 10 fuzz targets** across the repository — what `go test ./... -count=1` runs for the main module, plus the evaluation corpora under `eval/` (nested modules the command still walks); each count below is listed with the command that produces it, and no count is carried in a copy that nothing checks
+- **1549 test functions + 10 fuzz targets** across the repository — what `go test ./... -count=1` runs for the main module, plus the evaluation corpora under `eval/` (nested modules the command still walks); each count below is listed with the command that produces it, and no count is carried in a copy that nothing checks
 - `make fuzz` (`FUZZTIME=30s`) explores every fuzz target; `go test` already runs their seed corpora, so CI exercises them on every push
 - `make test-browser` (`BROWSER_TEST=1`, `-run TestBrowserSmoke`) renders a JavaScript page through both browser paths against a loopback server and asserts the request carried the proxy's `Via` header, which proves the filtering proxy was used; `TestBrowserSmokeRefusesABlockedSubresource` then serves a page whose own authority is exempted from the loopback rule while the policy stays enforced, and asserts a subresource pointing at a *second, live* loopback service is refused (the script's `onerror` marker in the DOM) and that the service was never reached — a refusal is proven, not only that the proxy was used (issue #8). Both skip without a browser, so `make test` never launches one
 - `make test-tui-visual` (`TUI_SHOT=1`) is the only place the TUI is looked at rather than asserted on: it renders the committed frame scenarios to PNGs through headless Chromium, starts `bin/tinycode` on a real 80x24 PTY (asserting the stream carried SGR styling and that the binary quits on the documented double Ctrl+C), runs it once more on a size-less PTY, and replays the live stream into a screen buffer that is screenshotted as `tinycode-pty-welcome-80x24.png`. Both tests skip without the variable, so `make test` needs neither a browser, nor a binary, nor a terminal device; PNGs land in `TUI_SHOT_DIR` (default `/tmp`)
@@ -1004,7 +1004,7 @@ Counts in this document are produced by these commands at the commit they descri
 
 ```bash
 find . -name '*_test.go' -not -path './tuiprobe/*' -print0 \
-  | xargs -0 grep -h '^func Test' | wc -l              # 1533 test functions (main module)
+  | xargs -0 grep -h '^func Test' | wc -l              # 1549 test functions (main module)
 grep -rn '^func Fuzz' --include=*_test.go . | wc -l    # 10 fuzz targets
 ls tui/testdata/golden/frames/*.txt | wc -l            # 29 plain-text frames
 ls tui/testdata/golden/ansi/*.ansi | wc -l             # 1 raw ANSI frame
