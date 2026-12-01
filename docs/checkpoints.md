@@ -108,10 +108,18 @@ An edit re-anchors the view without widening it: a session that read every line 
 back after editing it, and a session that read a window is still holding a window. `edit` and
 `apply_patch` state the same rule for their own operations.
 
+**The record travels with the session.** It is written into the session file on every save
+(`session.Flush` snapshots it) and restored where a session is adopted — `--resume` and `/session`
+both go through `TuiModel.adoptSession`, the one function that swaps everything a session owns. A
+resumed session therefore keeps its guard, not just its transcript; a *fork* starts without one,
+because a branch is a different context and inherits only the messages up to its fork point.
+
 Two limits worth knowing. A read that the harness truncates before the model receives it is not a
 view at all: the result is cut to a head-and-tail preview, so the coverage claim is dropped rather
-than trusted (`agent/readview.go`). And the store is in memory, per process — a `--resume` starts
-with no observations, which is the fail-open case above rather than a persisted claim.
+than trusted (`agent/readview.go`), and a truncation is not persisted either — a cut that happened in
+an earlier process says nothing about this one. And what the file carries is capped at the 512 most
+recent paths per session: past that, the oldest are re-read after a resume, which is the same
+fail-open state as a file that session never read.
 
 ## How a command's changes are captured
 
@@ -182,6 +190,9 @@ grep -rn 'writeSandboxed(' tool/*.go | grep -v _test.go               # the reco
 go test ./tool/ -run 'Retention|Checkpoint' -count=1                  # the bounds, asserted
 go test ./tool -run 'TestWriteAfter|TestPagedReads|TestForce|TestRestoreIsNeverGuarded' -count=1
 go test ./internal/readstate -count=1                                 # the observation store
+go test ./session -run 'Observations|ForkStarts|RenameCarries|Corrupt' -count=1  # it survives the file
+TUI_SHOT=1 go run github.com/yusiwen/TinyCode/tuiprobe/cmd/tuiprobe run \
+  --gate TUI_SHOT --dir . tui/testdata/scenarios/resume-guard-partial.scenario   # a resumed window still refuses
 go test ./tool -run XXX -bench CommandSnapshot -benchtime 5x          # the snapshot's cost, above
 ```
 

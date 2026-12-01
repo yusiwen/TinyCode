@@ -9,6 +9,23 @@ back to its change and tests.
 
 ## Unreleased
 
+### A resumed session keeps what it read
+
+The write guard's record lived in memory, so `--resume` started with nothing read: the guard
+silently stopped applying to the files that session itself had read, and `require_read` flipped
+from protecting a session to refusing every write in it. The record now travels in the session
+file — written on every save, restored where a session is adopted (`--resume` and `/session` both
+go through `adoptSession`).
+
+A resumed observation is still checked against the file: bytes that changed while the session was
+away are refused as stale, not trusted. A fork starts without one, because a branch is a different
+context; a rename carries them to the new id; sub-agent and truncated reads are not persisted; and a
+corrupt `observations` field is dropped rather than allowed to make the transcript unreadable.
+
+`resume-guard.scenario` and `resume-guard-partial.scenario` run the real binary twice against one
+session directory and assert the file's bytes — the full read lets the resumed write land, the
+windowed read leaves the file untouched. (bba0844)
+
 ### A full-file write cannot be built from a partial read
 
 `write_file` replaced whatever was on disk, and `read_file` hands out windows, so a model that had read

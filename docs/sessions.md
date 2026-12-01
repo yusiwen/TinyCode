@@ -1,9 +1,10 @@
 # Sessions and branches
 
 A session is one JSON file under the session directory (`~/.tinycode/sessions` by default, `--session-dir`
-to point elsewhere). It holds the transcript, the model and provider route, the task list, the goal and
-the branch link; writes go through a temporary file and a rename, so a crash cannot leave half a
-transcript behind, and the file is created `0600`.
+to point elsewhere). It holds the transcript, the model and provider route, the task list, the goal, the
+branch link and what the session has read (the write guard's record — see
+[docs/checkpoints.md](checkpoints.md)); writes go through a temporary file and a rename, so a crash
+cannot leave half a transcript behind, and the file is created `0600`.
 
 The CLI can resume (`--resume`), list (`--list-sessions`), search (`--search-sessions`), export
 (`--export-session`), branch (`--fork`), compare (`--compare`), rename (`--rename-session`), re-parent
@@ -122,3 +123,5 @@ instead of the link papering over it.
 - **No merge.** A branch is a separate conversation; the tree shows the relationship, not a way to
   combine two.
 - **No remote sessions.** The forest is one directory on one machine.
+- **No shared read record.** What a session has read travels with its own file and nowhere else; a
+  branch starts without it, and a different checkout of the same repository has to read again.
