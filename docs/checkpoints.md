@@ -64,6 +64,55 @@ effort with the failure surfaced. The reason is what each is for — a file tool
 write it can refuse, whereas a command's purpose is whatever the model asked for, and a record that
 cannot be made is a fact to report rather than a reason to refuse the work.
 
+## The write guard: prevention beside recovery
+
+Undo makes a write recoverable; it does not stop one whose input the model could not have known
+([issue #387](https://github.com/yusiwen/TinyCode/issues/387)). `write_file` replaces the whole
+file, and `read_file` hands out windows — so a payload built from lines 61-420 of a 900-line file
+deletes the rest, and the model is told only `Wrote N bytes`.
+
+The guard closes that one case. `read_file` records what it showed (`internal/readstate`), a session's
+own `write_file` is judged against it, and a replacement that would drop lines the session never saw
+is refused before anything is written:
+
+```
+cannot overwrite <path>: this session read lines 61-420 of 900, and write_file replaces the whole
+file, so lines 1-60 and 421-900 would be lost — read them (offset=1 limit=60; offset=421) or use
+edit/apply_patch. Pass force=true to overwrite anyway
+```
+
+The two mechanisms are deliberately independent:
+
+- **Where they sit.** The guard runs in `write_file` before `writeSandboxed`, so a refused call
+  records no pre-image and `/undo` never lists a write that did not happen. `/undo` itself writes
+  through `writeFileThroughFence`, which the guard does not touch: restoring bytes the current
+  session never read is the whole point of an undo, and a guard inside `writeSandboxed` would refuse
+  exactly that.
+- **What each is for.** The guard buys attention — the model is the actor that cannot notice a
+  partial view — while the checkpoint buys recovery for everything the guard cannot see: `bash`
+  writes, `git checkout`, an editor, and a human who passed `force`.
+- **How they fail.** A pre-image that cannot be recorded refuses the write (fail closed). An
+  observation that cannot be made — a resumed session, a fresh sub-agent, a file read with `cat`, a
+  cleared store — allows it (fail open). Refusing there would penalise every write in a session the
+  store simply does not know about.
+
+`write_guard` in the configuration picks the mode:
+
+| Value | Behaviour |
+| :--- | :--- |
+| `partial` (default) | Refuses an overwrite whose payload this session's reads prove incomplete, and one whose file changed since it was read. |
+| `require_read` | Also refuses an existing file the session never read at all. |
+| `off` | Today's behaviour before #387: `write_file` overwrites whatever is there. |
+
+An edit re-anchors the view without widening it: a session that read every line may write the file
+back after editing it, and a session that read a window is still holding a window. `edit` and
+`apply_patch` state the same rule for their own operations.
+
+Two limits worth knowing. A read that the harness truncates before the model receives it is not a
+view at all: the result is cut to a head-and-tail preview, so the coverage claim is dropped rather
+than trusted (`agent/readview.go`). And the store is in memory, per process — a `--resume` starts
+with no observations, which is the fail-open case above rather than a persisted claim.
+
 ## How a command's changes are captured
 
 A shell command never says what it will touch, so the only way to have its pre-images is to take them
@@ -131,6 +180,8 @@ The counts above are computable, which is the repository's rule for a number wri
 grep -n 'checkpointMaxCalls\|checkpointMaxBytes' tool/checkpoint.go   # the two bounds
 grep -rn 'writeSandboxed(' tool/*.go | grep -v _test.go               # the recording call sites
 go test ./tool/ -run 'Retention|Checkpoint' -count=1                  # the bounds, asserted
+go test ./tool -run 'TestWriteAfter|TestPagedReads|TestForce|TestRestoreIsNeverGuarded' -count=1
+go test ./internal/readstate -count=1                                 # the observation store
 go test ./tool -run XXX -bench CommandSnapshot -benchtime 5x          # the snapshot's cost, above
 ```
 
