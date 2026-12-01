@@ -13,7 +13,7 @@ The feature exists because of roadmap entry **C1** (`docs/roadmap.md`), tracked 
   then restores them. A second `/undo` reaches the call before it.
 - Without a TUI: `tinycode --undo` restores the newest call that has not been undone and prints each
   file it restored. With nothing left it prints `Nothing to undo: …` and exits `0`.
-- `/sandbox` reports where the store is and how much is in it, together with the boundary below.
+- `/sandbox` reports where the store is and how much is in it, which of the three `write_guard` modes is in force, together with the boundary below.
 
 Undoing is per tool call, matching the promise "the state before the last tool call". A call that
 wrote three files is restored as a unit, and restoring uses the *first* record for each path, so a
@@ -191,6 +191,7 @@ go test ./tool/ -run 'Retention|Checkpoint' -count=1                  # the boun
 go test ./tool -run 'TestWriteAfter|TestPagedReads|TestForce|TestRestoreIsNeverGuarded' -count=1
 go test ./internal/readstate -count=1                                 # the observation store
 go test ./session -run 'Observations|ForkStarts|RenameCarries|Corrupt' -count=1  # it survives the file
+go test ./tui -run 'TestSandboxReportNamesTheWriteGuard|TestSandboxReportOffIsNotSilent' -count=1
 TUI_SHOT=1 go run github.com/yusiwen/TinyCode/tuiprobe/cmd/tuiprobe run \
   --gate TUI_SHOT --dir . tui/testdata/scenarios/resume-guard-partial.scenario   # a resumed window still refuses
 go test ./tool -run XXX -bench CommandSnapshot -benchtime 5x          # the snapshot's cost, above

@@ -9,6 +9,16 @@ back to its change and tests.
 
 ## Unreleased
 
+### /sandbox says which write guard is in force
+
+The posture report described the fence, the tier, the caches and what can be undone, and said
+nothing about the guard that decides whether a whole-file overwrite needs a read. That is the one
+fact whose omission points the wrong way in `off`: a reader concludes writes are guarded when they
+are not. The command now prints the mode and what it means, translated like its neighbours.
+
+`TestSandboxReportNamesTheWriteGuard` covers all three modes and `TestSandboxReportOffIsNotSilent`
+the direction that matters; `sandbox-command.scenario` asserts the line on the real binary.
+
 ### A resumed session keeps what it read
 
 The write guard's record lived in memory, so `--resume` started with nothing read: the guard
