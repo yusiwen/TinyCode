@@ -1,0 +1,35 @@
+# The other half of #389: a windowed read survives the resume as a window. Same two starts
+# as resume-guard.scenario, except the first reads lines 11-20 of the seeded 20-line file.
+# The second run's whole-file write must be refused, and the file's bytes must be exactly
+# what the first run left behind — so the assertion is TARGET-LINES=20, not a message.
+#
+# Without the guard this write lands (TARGET-LINES=1); without the restore it is refused
+# for the wrong reason (nothing was read at all), which is why OBSERVATIONS=1 has to hold
+# here too: the record must exist and must be the *partial* one.
+open --dir . --size 120x30 --env HOME=/tmp/tinyscen-home-resume-guard-partial --env TERM=xterm-256color --env COLORTERM=truecolor --env CLICOLOR_FORCE=1 --env NO_COLOR -- /bin/sh -c 'chmod -R u+w /tmp/tinyscen-home-resume-guard-partial 2>/dev/null; rm -rf /tmp/tinyscen-home-resume-guard-partial; mkdir -p /tmp/tinyscen-home-resume-guard-partial/sessions; seq 1 20 > .stub-resume-guard.txt; python3 tui/testdata/stub/openai_stub.py 18543 resume-readpart & a=$!; python3 tui/testdata/stub/openai_stub.py 18544 resume-overwrite & b=$!; sleep 1; ./bin/tinycode --base-url=http://127.0.0.1:18543/v1 --api-key=stub --model=stub --session-dir=/tmp/tinyscen-home-resume-guard-partial/sessions --log-level=error; first=$?; id=$(basename "$(ls /tmp/tinyscen-home-resume-guard-partial/sessions/*.json | head -1)" .json); obs=$(grep -c observations "/tmp/tinyscen-home-resume-guard-partial/sessions/$id.json" 2>/dev/null); ./bin/tinycode --resume="$id" --base-url=http://127.0.0.1:18544/v1 --api-key=stub --model=stub --session-dir=/tmp/tinyscen-home-resume-guard-partial/sessions --log-level=error; second=$?; kill $a $b 2>/dev/null; printf "RESUMED=%s\n" "$id"; printf "OBSERVATIONS=%s\n" "$obs"; printf "TARGET-LINES=%s\n" "$(wc -l < .stub-resume-guard.txt | tr -d " ")"; rm -f .stub-resume-guard.txt; exit $((first + second))'
+wait --text "Get started" --timeout 20s
+wait --text "Type your request" --timeout 20s
+send --text "read part of the file"
+send --key enter
+wait --text "stub-final-ok" --timeout 30s
+stable 200ms --timeout 15s
+send --key ctrl+c
+wait --text "Press Ctrl\+C again to quit" --timeout 15s
+mark
+send --key ctrl+c
+wait --text "Type your request" --since --timeout 20s
+send --text /build
+send --key enter
+wait --text "⚡ build" --since --timeout 10s
+send --text "now overwrite the whole file"
+send --key enter
+wait --text "stub-final-ok" --since --timeout 30s
+stable 200ms --timeout 15s
+mark
+send --key ctrl+c
+wait --text "Press Ctrl\+C again to quit" --since --timeout 15s
+send --key ctrl+c
+wait --text "OBSERVATIONS=1" --timeout 30s
+wait --text "TARGET-LINES=20" --timeout 30s
+wait-exit 60s
+expect-exit 0

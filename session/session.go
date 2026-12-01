@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/yusiwen/tinycode/goal"
+	"github.com/yusiwen/tinycode/internal/readstate"
+	"github.com/yusiwen/tinycode/tlog"
 	"github.com/yusiwen/tinycode/types"
 )
 
@@ -42,6 +44,12 @@ type Session struct {
 	// (roadmap B5, S4). They live with the session because the rule is the
 	// user's, and a resume has to keep it.
 	KeptPaths []string `json:"kept_paths,omitempty"`
+
+	// Observations are what this session has read, as the write guard recorded
+	// it (issue #387). They travel with the transcript because a resume has to
+	// know what the session saw, not only what it said — without them a resumed
+	// session starts with nothing seen and the guard stops applying (issue #389).
+	Observations []readstate.Observation `json:"observations,omitempty"`
 
 	// Containment records what enforced file boundaries when this session ran,
 	// as reported by the tool package at creation ("kernel (…)",
@@ -108,6 +116,10 @@ func (s *Session) Flush() error {
 			break
 		}
 	}
+
+	// The guard's record is written with everything else the session owns, from
+	// the live store, so no save site can forget it (issue #389).
+	s.Observations = readstate.Snapshot(s.ID)
 
 	path, err := pathFor(s.dir, s.ID)
 	if err != nil {
@@ -209,9 +221,38 @@ func Load(id, dir string) (*Session, error) {
 	}
 	s := &Session{ID: id, dir: dir}
 	if err := json.Unmarshal(data, s); err != nil {
+		if recovered, ok := withoutObservations(data, id, dir); ok {
+			// A cache must never be able to make the transcript unreadable.
+			tlog.Warn("session", "observations_dropped", "session", id, "err", err.Error())
+			return recovered, nil
+		}
 		return nil, err
 	}
 	return s, nil
+}
+
+// withoutObservations re-decodes a session file with the observations field
+// removed, for the case where that one field does not decode. It reports false
+// when the file is unusable for some other reason, so the caller returns the
+// original error rather than a worse one.
+func withoutObservations(data []byte, id, dir string) (*Session, bool) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, false
+	}
+	if _, ok := fields["observations"]; !ok {
+		return nil, false
+	}
+	delete(fields, "observations")
+	stripped, err := json.Marshal(fields)
+	if err != nil {
+		return nil, false
+	}
+	s := &Session{ID: id, dir: dir}
+	if err := json.Unmarshal(stripped, s); err != nil {
+		return nil, false
+	}
+	return s, true
 }
 
 // Store manages multiple sessions.

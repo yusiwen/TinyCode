@@ -1,0 +1,46 @@
+# The proof for #389: the write guard's record survives the process, so a resumed session
+# still knows what it read. Two starts against one session directory — the first reads a
+# seeded 20-line file in full, the second resumes the id the first minted and writes the
+# file back with a one-line payload. The restore is what lets the write land *without* a
+# fresh read; removing `readstate.Restore` from `adoptSession` turns this red at
+# TARGET-LINES=1, because the second run would then have to read first.
+#
+# Two things are asserted, not one. OBSERVATIONS comes from the session file the first run
+# wrote, so "the write landed" cannot be satisfied by a guard that never had a record to
+# begin with; TARGET-LINES comes from the file itself, because a message that claims a
+# refusal is not evidence.
+#
+# Its own HOME, wiped by its own shell: since this change a leftover session file restores
+# guard state, so an unwiped home would make a second run start with a record this run had
+# left behind (the same reason permission-allow-always owns its home).
+open --dir . --size 120x30 --env HOME=/tmp/tinyscen-home-resume-guard --env TERM=xterm-256color --env COLORTERM=truecolor --env CLICOLOR_FORCE=1 --env NO_COLOR -- /bin/sh -c 'chmod -R u+w /tmp/tinyscen-home-resume-guard 2>/dev/null; rm -rf /tmp/tinyscen-home-resume-guard; mkdir -p /tmp/tinyscen-home-resume-guard/sessions; seq 1 20 > .stub-resume-guard.txt; python3 tui/testdata/stub/openai_stub.py 18541 resume-read & a=$!; python3 tui/testdata/stub/openai_stub.py 18542 resume-overwrite & b=$!; sleep 1; ./bin/tinycode --base-url=http://127.0.0.1:18541/v1 --api-key=stub --model=stub --session-dir=/tmp/tinyscen-home-resume-guard/sessions --log-level=error; first=$?; id=$(basename "$(ls /tmp/tinyscen-home-resume-guard/sessions/*.json | head -1)" .json); obs=$(grep -c observations "/tmp/tinyscen-home-resume-guard/sessions/$id.json" 2>/dev/null); ./bin/tinycode --resume="$id" --base-url=http://127.0.0.1:18542/v1 --api-key=stub --model=stub --session-dir=/tmp/tinyscen-home-resume-guard/sessions --log-level=error; second=$?; kill $a $b 2>/dev/null; printf "RESUMED=%s\n" "$id"; printf "OBSERVATIONS=%s\n" "$obs"; printf "TARGET-LINES=%s\n" "$(wc -l < .stub-resume-guard.txt | tr -d " ")"; rm -f .stub-resume-guard.txt; exit $((first + second))'
+wait --text "Get started" --timeout 20s
+wait --text "Type your request" --timeout 20s
+send --text "read the file"
+send --key enter
+wait --text "stub-final-ok" --timeout 30s
+stable 200ms --timeout 15s
+send --key ctrl+c
+wait --text "Press Ctrl\+C again to quit" --timeout 15s
+mark
+send --key ctrl+c
+# Everything from here is the second process: its own repaint of the welcome screen would
+# otherwise be satisfied by run 1's, so every wait below is --since.
+wait --text "Type your request" --since --timeout 20s
+send --text /build
+send --key enter
+wait --text "⚡ build" --since --timeout 10s
+send --text "now overwrite the whole file"
+send --key enter
+wait --text "stub-final-ok" --since --timeout 30s
+stable 200ms --timeout 15s
+mark
+send --key ctrl+c
+wait --text "Press Ctrl\+C again to quit" --since --timeout 15s
+send --key ctrl+c
+# The wrapper prints these after both programs exit, so they are waited for before the
+# shell itself ends.
+wait --text "OBSERVATIONS=1" --timeout 30s
+wait --text "TARGET-LINES=1" --timeout 30s
+wait-exit 60s
+expect-exit 0

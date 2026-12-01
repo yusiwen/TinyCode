@@ -187,3 +187,94 @@ func TestReanchorOnAnUnreadPathInventsNothing(t *testing.T) {
 		t.Fatalf("status = %v, want Unobserved", v.Status)
 	}
 }
+
+func TestRestoreReopensWhatSnapshotRecorded(t *testing.T) {
+	Reset()
+	ctx := scopeCtx("s", "")
+	Note(ctx, "/full.go", "sum", 1, 10, 10)
+	Note(ctx, "/part.go", "sum", 61, 420, 900)
+
+	obs := Snapshot("s")
+	Reset()
+	if v := Check(ctx, "/full.go", "sum"); v.Status != Unobserved {
+		t.Fatalf("Reset left an observation behind: %v", v.Status)
+	}
+	Restore("s", obs)
+
+	if v := Check(ctx, "/full.go", "sum"); v.Status != Complete {
+		t.Fatalf("restored full view = %v, want Complete", v.Status)
+	}
+	v := Check(ctx, "/part.go", "sum")
+	if v.Status != Partial || fmt.Sprint(v.Missing) != fmt.Sprint([]Range{{1, 60}, {421, 900}}) {
+		t.Fatalf("restored partial view = %v %v, want Partial with the same windows", v.Status, v.Missing)
+	}
+}
+
+func TestRestoreLeavesNoOtherSessionsEntries(t *testing.T) {
+	Reset()
+	Note(scopeCtx("a", ""), "/a.go", "sum", 1, 10, 10)
+	Note(scopeCtx("b", ""), "/b.go", "sum", 1, 10, 10)
+
+	Restore("b", []Observation{{Path: "/b.go", SHA256: "sum", Total: 10, Windows: [][2]int{{1, 10}}}})
+
+	if v := Check(scopeCtx("a", ""), "/a.go", "sum"); v.Status != Unobserved {
+		t.Fatalf("another session's entry survived adoption: %v", v.Status)
+	}
+	if v := Check(scopeCtx("b", ""), "/b.go", "sum"); v.Status != Complete {
+		t.Fatalf("the adopted session lost its own entry: %v", v.Status)
+	}
+}
+
+func TestSnapshotSkipsSubagentsAndTruncatedReads(t *testing.T) {
+	Reset()
+	sessionCtx := scopeCtx("s", "")
+	Note(sessionCtx, "/mine.go", "sum", 1, 10, 10)
+	Note(scopeCtx("s", "general#7"), "/child.go", "sum", 1, 10, 10)
+	Truncate(sessionCtx, "/cut.go")
+
+	obs := Snapshot("s")
+	if len(obs) != 1 || obs[0].Path != Canonical("/mine.go") {
+		t.Fatalf("snapshot = %+v, want only the session's own path", obs)
+	}
+}
+
+func TestSnapshotKeepsTheNewestUnderTheCap(t *testing.T) {
+	Reset()
+	ctx := scopeCtx("s", "")
+	for i := 0; i < maxPersisted+5; i++ {
+		Note(ctx, fmt.Sprintf("/f%03d.go", i), "sum", 1, 10, 10)
+	}
+	obs := Snapshot("s")
+	if len(obs) != maxPersisted {
+		t.Fatalf("snapshot has %d entries, want the cap %d", len(obs), maxPersisted)
+	}
+	newest := Canonical(fmt.Sprintf("/f%03d.go", maxPersisted+4))
+	if obs[0].Path != newest {
+		t.Fatalf("snapshot does not start with the newest entry: %s", obs[0].Path)
+	}
+}
+
+func TestRestoreRejectsWhatItCannotUse(t *testing.T) {
+	Reset()
+	Restore("s", []Observation{
+		{Path: "", SHA256: "sum", Total: 10, Windows: [][2]int{{1, 10}}},
+		{Path: "/cut.go", SHA256: "sum", Truncated: true},
+		{Path: "/zero.go", SHA256: "sum", Total: 0},
+	})
+	if obs := Snapshot("s"); len(obs) != 0 {
+		t.Fatalf("Restore kept entries it could not use: %+v", obs)
+	}
+}
+
+func TestSnapshotTakesTheUnnamedSessionEntries(t *testing.T) {
+	Reset()
+	// The TUI mints its id on the first save, so the first turn's calls carry an
+	// empty session. Those reads are this session's.
+	Note(scopeCtx("", ""), "/first-turn.go", "sum", 1, 10, 10)
+	Note(scopeCtx("other", ""), "/someone-else.go", "sum", 1, 10, 10)
+
+	obs := Snapshot("TUI-1")
+	if len(obs) != 1 || obs[0].Path != Canonical("/first-turn.go") {
+		t.Fatalf("snapshot = %+v, want the unnamed entry and not another session's", obs)
+	}
+}

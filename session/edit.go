@@ -3,6 +3,8 @@ package session
 import (
 	"fmt"
 	"os"
+
+	"github.com/yusiwen/tinycode/internal/readstate"
 )
 
 // Rename rewrites a session's id: the file name, the id field, and the
@@ -40,6 +42,10 @@ func (st *Store) Rename(oldID, newID string) (*Session, int, error) {
 		return nil, 0, fmt.Errorf("load session %q: %w", oldID, err)
 	}
 	s.ID = newID
+	// Flush rewrites the field from the live store, which is keyed by the new id
+	// and therefore empty. Carry the observations across explicitly, or a rename
+	// would silently disarm the guard for the session being renamed (issue #389).
+	readstate.Restore(newID, s.Observations)
 	if err := s.Flush(); err != nil {
 		return nil, 0, fmt.Errorf("write session %q: %w", newID, err)
 	}

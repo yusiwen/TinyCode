@@ -10,9 +10,9 @@ consume a position in the script (see TITLE_MARKER below).
 Usage: openai_stub.py <port> [mode [cycles [count_file]]]
 
 Modes: "" (plain answer), retry, tool, multi, fail, todo, read, lsp, write, undo,
-bashwrite, confine, "down" (every request is a 429, for the failover scenario) and
-"goal" (a dynamic mode that creates and then completes a session goal; see
-goal-tool.scenario).
+bashwrite, confine, resume-read, resume-readpart, resume-overwrite, "down" (every
+request is a 429, for the failover scenario) and "goal" (a dynamic mode that creates
+and then completes a session goal; see goal-tool.scenario).
 Started by the scenario that needs it; see prompt-answer.scenario, and
 permission-allow-always.scenario for a flow that starts the binary twice and therefore
 asks for two cycles.
@@ -76,6 +76,30 @@ READ_CALL = (
     'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n\n'
     'data: [DONE]\n\n'
 ) % json.dumps(json.dumps({"path": os.path.join(os.getcwd(), "main.go")}))
+# The resume-guard pair (issue #389): one start reads a seeded file, a second start on the
+# same session directory writes it back, and only the *first* read decides whether the
+# guard refuses. The target is a file the wrapper seeds, so the assertion can be on its
+# bytes instead of on a message: a full read must let the write land, a windowed read must
+# leave the file exactly as it was (issue #387 is the guard itself).
+RESUME_TARGET = os.path.join(os.getcwd(), ".stub-resume-guard.txt")
+RESUME_READ_CALL = (
+    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_rr","type":"function",'
+    '"function":{"name":"read_file","arguments":%s}}]}}]}\n\n'
+    'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n\n'
+    'data: [DONE]\n\n'
+) % json.dumps(json.dumps({"path": RESUME_TARGET}))
+RESUME_READPART_CALL = (
+    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_rp","type":"function",'
+    '"function":{"name":"read_file","arguments":%s}}]}}]}\n\n'
+    'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n\n'
+    'data: [DONE]\n\n'
+) % json.dumps(json.dumps({"path": RESUME_TARGET, "offset": 11, "limit": 10}))
+RESUME_OVERWRITE_CALL = (
+    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_ro","type":"function",'
+    '"function":{"name":"write_file","arguments":%s}}]}}]}\n\n'
+    'data: {"choices":[{"delta":{},"finish_reason":"tool_calls"}]}\n\n'
+    'data: [DONE]\n\n'
+) % json.dumps(json.dumps({"path": RESUME_TARGET, "content": "resume-clobbered\n"}))
 # "lsp" asks for one lsp_symbols call on a file in the working directory — the LSP tool
 # route, with no file read in front of it. The name must be the one lsp.ToolFactory
 # registers (ToolDocumentSymbols = "lsp_symbols"); a stub that invents a name gets
@@ -245,6 +269,9 @@ SCRIPT = {
     "fail": FAIL_CALL,
     "todo": TODO_CALL,
     "read": READ_CALL,
+    "resume-read": RESUME_READ_CALL,
+    "resume-readpart": RESUME_READPART_CALL,
+    "resume-overwrite": RESUME_OVERWRITE_CALL,
     "lsp": LSP_CALL,
     "confine": CONFINE_CALL,
 }

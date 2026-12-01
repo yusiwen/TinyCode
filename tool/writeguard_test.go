@@ -426,3 +426,69 @@ func quoteJSON(s string) string {
 	b.WriteByte('"')
 	return b.String()
 }
+
+// resumeGuardState simulates the process boundary a --resume crosses: the
+// session's record is snapshotted, the live store is thrown away, and the record
+// is restored the way a new process would restore it (issue #389).
+func resumeGuardState(t *testing.T, session string) {
+	t.Helper()
+	obs := readstate.Snapshot(session)
+	if len(obs) == 0 {
+		t.Fatalf("nothing to resume for %s: the read was never recorded", session)
+	}
+	readstate.Reset()
+	readstate.Restore(session, obs)
+}
+
+func TestWriteAfterResumeIsAllowed(t *testing.T) {
+	project := guardSetup(t)
+	path, _ := guardedLines(t, project, 10, "old")
+	ctx := sessionScope("s-resume")
+
+	readTool(t, ctx, path, nil)
+	resumeGuardState(t, "s-resume")
+
+	if _, err := writeTool(t, ctx, path, "replaced\n", nil); err != nil {
+		t.Fatalf("a complete view did not survive the resume: %v", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "replaced\n" {
+		t.Errorf("file = %q, want the payload", got)
+	}
+}
+
+func TestPartialViewAfterResumeStillRefuses(t *testing.T) {
+	project := guardSetup(t)
+	path, _ := guardedLines(t, project, 420, "line")
+	ctx := sessionScope("s-resume-partial")
+
+	readTool(t, ctx, path, map[string]any{"offset": 61, "limit": 360})
+	resumeGuardState(t, "s-resume-partial")
+
+	_, err := writeTool(t, ctx, path, "clobbered\n", nil)
+	if err == nil {
+		t.Fatal("a windowed view survived the resume as a full one")
+	}
+	if !strings.Contains(err.Error(), "lines 1-60") {
+		t.Errorf("error %q does not name the uncovered lines", err)
+	}
+}
+
+func TestAChangedFileAfterResumeIsStale(t *testing.T) {
+	project := guardSetup(t)
+	path, _ := guardedLines(t, project, 10, "old")
+	ctx := sessionScope("s-resume-stale")
+
+	readTool(t, ctx, path, nil)
+	resumeGuardState(t, "s-resume-stale")
+	if err := os.WriteFile(path, []byte("changed while away\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := writeTool(t, ctx, path, "clobbered\n", nil)
+	if err == nil {
+		t.Fatal("a resumed observation authorised an overwrite of bytes it never described")
+	}
+	if !strings.Contains(err.Error(), "changed since this session read it") {
+		t.Errorf("error %q does not name the staleness", err)
+	}
+}

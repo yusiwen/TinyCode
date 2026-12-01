@@ -67,17 +67,46 @@ type Verdict struct {
 // arbitrary single eviction would produce for exactly one unlucky path.
 const maxEntries = 4096
 
+// maxPersisted bounds what one session file carries. A long session touches
+// many paths and the session file is rewritten every turn, so only the most
+// recently used entries travel; the rest are re-read after a resume, which is
+// the same fail-open state as never having read them.
+const maxPersisted = 512
+
 type entry struct {
+	session   string
+	task      string
+	path      string
 	checksum  string
 	total     int
 	ranges    []Range
 	truncated bool
+	// seq orders entries by last use, so a snapshot can keep the newest ones
+	// without depending on map order.
+	seq uint64
 }
 
 var (
-	mu   sync.Mutex
-	seen = map[string]entry{}
+	mu      sync.Mutex
+	seen    = map[string]entry{}
+	nextSeq uint64
 )
+
+// Observation is one path's view as it travels in a session file. The fields
+// are exported and tagged because this is a wire format: a renamed field is a
+// silent loss of every session's record.
+type Observation struct {
+	Path      string   `json:"path"`
+	SHA256    string   `json:"sha256"`
+	Total     int      `json:"total"`
+	Windows   [][2]int `json:"windows"`
+	Truncated bool     `json:"truncated,omitempty"`
+}
+
+func stamp() uint64 {
+	nextSeq++
+	return nextSeq
+}
 
 // Canonical turns a tool argument into the key every reader and writer of the
 // same file agrees on. It is deliberately lexical (absolute + clean, no
@@ -100,39 +129,54 @@ func Sum(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// key is the (scope, path) identity of one observation. A context without a
+// target is the (scope, path) identity of one observation. A context without a
 // tool-call scope records nothing, which keeps direct callers — tests and the
 // tools' own helpers — behaving as before.
-func key(ctx context.Context, path string) (string, bool) {
+type target struct {
+	key     string
+	session string
+	task    string
+	path    string
+}
+
+func keyFor(ctx context.Context, path string) (target, bool) {
 	scope, ok := types.ToolCallScopeFrom(ctx)
 	if !ok {
-		return "", false
+		return target{}, false
 	}
 	canonical := Canonical(path)
 	if canonical == "" {
-		return "", false
+		return target{}, false
 	}
-	return scope.Session + "\x00" + scope.Task + "\x00" + canonical, true
+	return target{
+		key:     scope.Session + "\x00" + scope.Task + "\x00" + canonical,
+		session: scope.Session,
+		task:    scope.Task,
+		path:    canonical,
+	}, true
 }
 
 // Note records that lines [start, end] of total were read at checksum. A read
 // at a different checksum replaces the record: the old view no longer describes
 // the file, and keeping it would only manufacture a stale verdict later.
 func Note(ctx context.Context, path, checksum string, start, end, total int) {
-	k, ok := key(ctx, path)
+	t, ok := keyFor(ctx, path)
 	if !ok || total < 1 || start < 1 || end < start {
 		return
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	e, found := seen[k]
+	e, found := seen[t.key]
 	if !found || e.checksum != checksum || e.truncated {
-		e = entry{checksum: checksum}
+		e = entry{}
 	}
+	e.session, e.task, e.path = t.session, t.task, t.path
+	e.checksum = checksum
 	e.total = total
 	e.ranges = merge(append(e.ranges, Range{Start: start, End: end}), total)
 	e.truncated = false
-	seen[k] = e
+	e.seq = stamp()
+	seen[t.key] = e
 	boundLocked()
 }
 
@@ -149,13 +193,13 @@ func NoteComplete(ctx context.Context, path, checksum string, total int) {
 // a later full-file write from being judged stale against bytes the session has
 // already accounted for.
 func Reanchor(ctx context.Context, path, checksum string, total int) {
-	k, ok := key(ctx, path)
+	t, ok := keyFor(ctx, path)
 	if !ok || total < 1 {
 		return
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	e, found := seen[k]
+	e, found := seen[t.key]
 	if !found || e.truncated {
 		return
 	}
@@ -168,45 +212,46 @@ func Reanchor(ctx context.Context, path, checksum string, total int) {
 	} else {
 		e.ranges = normalize(covered, total)
 	}
-	seen[k] = e
+	e.seq = stamp()
+	seen[t.key] = e
 }
 
 // Clear forgets a path. A bounded edit changes bytes the model's view no longer
 // describes, so the next full-file write has to re-read rather than reason from
 // a view that the edit moved underneath it.
 func Clear(ctx context.Context, path string) {
-	k, ok := key(ctx, path)
+	t, ok := keyFor(ctx, path)
 	if !ok {
 		return
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	delete(seen, k)
+	delete(seen, t.key)
 }
 
 // Truncate records that a read of the path was cut before the model saw it. It
 // replaces any coverage claim, including a complete one, because after the cut
 // there is no defensible answer to "what has this session seen".
 func Truncate(ctx context.Context, path string) {
-	k, ok := key(ctx, path)
+	t, ok := keyFor(ctx, path)
 	if !ok {
 		return
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	seen[k] = entry{truncated: true}
+	seen[t.key] = entry{session: t.session, task: t.task, path: t.path, truncated: true}
 	boundLocked()
 }
 
 // Check judges a full-file replacement of path whose current bytes hash to
 // checksum. It performs no I/O.
 func Check(ctx context.Context, path, checksum string) Verdict {
-	k, ok := key(ctx, path)
+	t, ok := keyFor(ctx, path)
 	if !ok {
 		return Verdict{Status: Unobserved}
 	}
 	mu.Lock()
-	e, found := seen[k]
+	e, found := seen[t.key]
 	mu.Unlock()
 	if !found {
 		return Verdict{Status: Unobserved}
@@ -223,6 +268,86 @@ func Check(ctx context.Context, path, checksum string) Verdict {
 		return Verdict{Status: Complete, Total: e.total, Covered: covered}
 	}
 	return Verdict{Status: Partial, Total: e.total, Covered: covered, Missing: miss}
+}
+
+// Snapshot returns this session's own observations, newest first, for the
+// session file. Two kinds are deliberately left out: sub-agent entries, whose
+// task labels are per-run and would never match again, and truncated reads — a
+// cut that happened in an earlier process is not evidence about this one, and
+// restoring it would refuse a write with a remedy the model cannot perform.
+func Snapshot(session string) []Observation {
+	mu.Lock()
+	entries := make([]entry, 0, len(seen))
+	for _, e := range seen {
+		if e.task != "" || e.truncated || e.path == "" {
+			continue
+		}
+		// An entry recorded before the session had an id belongs to this session:
+		// the TUI mints its id on the first save, so the first turn's calls carry
+		// an empty session. The checkpoint manifests use the same rule for the
+		// same reason ("a call with no session recorded stays a candidate for any
+		// session").
+		if e.session != session && e.session != "" {
+			continue
+		}
+		entries = append(entries, e)
+	}
+	mu.Unlock()
+
+	sort.Slice(entries, func(i, j int) bool { return entries[i].seq > entries[j].seq })
+	if len(entries) > maxPersisted {
+		entries = entries[:maxPersisted]
+	}
+	obs := make([]Observation, 0, len(entries))
+	for _, e := range entries {
+		windows := make([][2]int, 0, len(e.ranges))
+		for _, r := range e.ranges {
+			windows = append(windows, [2]int{r.Start, r.End})
+		}
+		obs = append(obs, Observation{
+			Path:    e.path,
+			SHA256:  e.checksum,
+			Total:   e.total,
+			Windows: windows,
+		})
+	}
+	return obs
+}
+
+// Restore installs a session's observations. It replaces every entry, not only
+// this session's: the TUI holds one live session, and keeping the others would
+// grow the store until its bound cleared it — the guard silently switching
+// itself off after a handful of session switches, which is the failure this
+// store must never produce. Adoption happens between runs, so nothing else is
+// live when this is called.
+func Restore(session string, obs []Observation) {
+	mu.Lock()
+	defer mu.Unlock()
+	seen = map[string]entry{}
+	// obs is newest-first; assigning from the end keeps the newest newest.
+	for i := len(obs) - 1; i >= 0; i-- {
+		o := obs[i]
+		if o.Path == "" || o.Truncated || o.Total < 1 {
+			continue
+		}
+		canonical := Canonical(o.Path)
+		if canonical == "" {
+			continue
+		}
+		ranges := make([]Range, 0, len(o.Windows))
+		for _, w := range o.Windows {
+			ranges = append(ranges, Range{Start: w[0], End: w[1]})
+		}
+		seen[session+"\x00"+"\x00"+canonical] = entry{
+			session:  session,
+			path:     canonical,
+			checksum: o.SHA256,
+			total:    o.Total,
+			ranges:   normalize(ranges, o.Total),
+			seq:      stamp(),
+		}
+	}
+	boundLocked()
 }
 
 // Reset drops every observation. Tests use it; nothing in production should
