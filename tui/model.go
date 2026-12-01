@@ -14,6 +14,7 @@ import (
 	"github.com/yusiwen/tinycode/config"
 	"github.com/yusiwen/tinycode/goal"
 	"github.com/yusiwen/tinycode/i18n"
+	"github.com/yusiwen/tinycode/internal/readstate"
 	"github.com/yusiwen/tinycode/lsp"
 	"github.com/yusiwen/tinycode/session"
 	"github.com/yusiwen/tinycode/skill"
@@ -339,6 +340,10 @@ func (m *TuiModel) adoptSession(branch *session.Session) {
 	m.agent.History = historyFromSession(branch.Messages)
 	// The kept-path rule is the user's, and it survives the file with the turns.
 	m.agent.KeptPaths = append([]string(nil), branch.KeptPaths...)
+	// What this session has read travels with it too, or a resume would start
+	// with nothing seen and the write guard would stop applying to exactly the
+	// files the session itself read (issue #389).
+	readstate.Restore(branch.ID, branch.Observations)
 	if m.todoStore != nil {
 		// Replace, never merge: an empty list has to clear the previous
 		// session's items, which is exactly what a merge would keep.
