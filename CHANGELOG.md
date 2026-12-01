@@ -9,6 +9,25 @@ back to its change and tests.
 
 ## Unreleased
 
+### A full-file write cannot be built from a partial read
+
+`write_file` replaced whatever was on disk, and `read_file` hands out windows, so a model that had read
+lines 61-420 of a 900-line file could write back a 420-line payload and delete the rest, with `Wrote N
+bytes` as the only feedback. The tool now refuses a replacement whose payload this session's own reads
+prove incomplete, names the lines that would be lost and the `read_file` calls that would fix it;
+`force: true` overwrites anyway, and the result says which lines were never read.
+
+The record lives in `internal/readstate`: line windows per session/task/path, the checksum they were
+read at, and whether a read was truncated before the model saw it. It is in memory and per process, so
+`--resume` starts without it — the same fail-open state as a session that never read the file, tracked
+in #389. Edits re-anchor the record without widening it, and `write_guard` selects `off`, `partial`
+(the default) or `require_read`; an unknown value keeps the guard rather than disabling it.
+
+`/undo` is independent by construction: the guard runs in `write_file` before the checkpoint records a
+pre-image, so a refusal leaves no manifest, and a restore writes through `writeFileThroughFence`, which
+the guard does not cover. The tests pin that boundary, the stale and truncated cases, and the truncation
+the harness itself can add between a read and the model. (4ef2873)
+
 ### Renaming a session and re-parenting a branch
 
 The link a fork writes was final: `docs/sessions.md` said to edit the JSON by hand, which meant a
