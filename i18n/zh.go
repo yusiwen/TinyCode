@@ -309,4 +309,10 @@ var chinese = map[string]string{
 	"Use /fork ? on its own: it lists the fork points.":                                  "请单独使用 /fork ?：它会列出分叉点。",
 	"Renamed session %s to %s; %d branches re-linked.":                                   "已将会话 %s 重命名为 %s；重新链接了 %d 个分支。",
 	"Re-parented %s under %s (forked at message %d).":                                    "已将 %s 挂到 %s 之下（在第 %d 条消息处分叉）。",
+
+	// The write guard's mode, reported by /sandbox (issue #391). Kept in their own
+	// alignment group so a long key cannot re-space the table above.
+	"  write guard: off — an overwrite needs no read\n":                      "  写入守卫：off —— 覆盖无需读取\n",
+	"  write guard: partial — an overwrite from a partial read is refused\n": "  写入守卫：partial —— 只读了一部分的覆盖会被拒绝\n",
+	"  write guard: require_read — an existing file must be read first\n":    "  写入守卫：require_read —— 替换已有文件前必须先读取\n",
 }

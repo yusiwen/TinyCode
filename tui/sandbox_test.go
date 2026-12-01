@@ -3,6 +3,8 @@ package tui
 import (
 	"strings"
 	"testing"
+
+	"github.com/yusiwen/tinycode/tool"
 )
 
 // TestSandboxReportStatesTheCachePolicy is the "state it where a user meets it"
@@ -36,5 +38,32 @@ func TestSandboxReportNamesTheTier(t *testing.T) {
 	}
 	if !strings.Contains(report, "kernel") {
 		t.Fatalf("the default tier is not named:\n%s", report)
+	}
+}
+
+// TestSandboxReportNamesTheWriteGuard: the guard decides whether a whole-file
+// overwrite needs a read first, so a posture report that omits it misleads — in
+// the `off` direction most of all (issue #391).
+func TestSandboxReportNamesTheWriteGuard(t *testing.T) {
+	t.Cleanup(func() { tool.SetWriteGuard(tool.WriteGuardPartial) })
+	for _, tc := range []struct{ mode, want string }{
+		{tool.WriteGuardOff, "write guard: off"},
+		{tool.WriteGuardPartial, "write guard: partial"},
+		{tool.WriteGuardRequireRead, "write guard: require_read"},
+	} {
+		tool.SetWriteGuard(tc.mode)
+		if report := sandboxReport(); !strings.Contains(report, tc.want) {
+			t.Errorf("mode %q: the report has no %q:\n%s", tc.mode, tc.want, report)
+		}
+	}
+}
+
+// TestSandboxReportOffIsNotSilent is the direction that matters: `off` is where
+// a missing line reads as reassurance about a write that has no guard at all.
+func TestSandboxReportOffIsNotSilent(t *testing.T) {
+	t.Cleanup(func() { tool.SetWriteGuard(tool.WriteGuardPartial) })
+	tool.SetWriteGuard(tool.WriteGuardOff)
+	if report := sandboxReport(); !strings.Contains(report, "needs no read") {
+		t.Fatalf("the off mode does not say a write needs no read:\n%s", report)
 	}
 }

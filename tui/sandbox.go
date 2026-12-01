@@ -89,6 +89,18 @@ func sandboxReport() string {
 		"and never a directory on PATH; grant another path in your own ~/.tinycode/config.json, " +
 		"under \"sandbox.allowed_path_grants\"\n"))
 
+	// Which write guard is in force is the same kind of fact, and its omission
+	// points the wrong way in `off`: a user who reads the checkpoint block and
+	// concludes an overwrite needs a read has been misled (issue #391).
+	switch tool.WriteGuardMode() {
+	case tool.WriteGuardOff:
+		b.WriteString(i18n.T("  write guard: off — an overwrite needs no read\n"))
+	case tool.WriteGuardRequireRead:
+		b.WriteString(i18n.T("  write guard: require_read — an existing file must be read first\n"))
+	default:
+		b.WriteString(i18n.T("  write guard: partial — an overwrite from a partial read is refused\n"))
+	}
+
 	// What can be undone is part of the safety posture this command reports, and
 	// the line that matters is the one naming what is *not* captured: a user who
 	// reads "checkpoints" and assumes their bash edits are recoverable has been
