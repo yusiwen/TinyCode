@@ -40,7 +40,7 @@ Custom **CellGrid** frame-buffer renders markdown directly in the terminal — n
   `--reparent "<id> <parent>[@<n>]"`. See [docs/sessions.md](docs/sessions.md).
 - **Two interface languages**: every message the program shows a person is written once, in English, and translated through a catalogue keyed by that exact text — so `--lang zh`, `language: "zh"`, `TINYCODE_LANG=zh` or a Chinese locale switches the TUI, the command line and the desktop notifications, and a message nobody has translated yet stays readable in English. `--help` and error strings stay English on purpose. See [docs/i18n.md](docs/i18n.md).
 - **Attach a picture**: `/image <path>` in the TUI (it goes with your next message) or `--image` on the one-shot command line — png/jpeg/gif/webp, sniffed from the bytes, 4 MiB and four per message — and every backend serializes it its own way (OpenAI-compatible data URL, Anthropic base64 source, Gemini inlineData, Bedrock Converse image, Ollama images). The attachment rides the user message into the request, the history and the session file, so a resume keeps it. See [docs/images.md](docs/images.md).
-- **Undo a tool call**: every file-tool write records the bytes it replaced, so `/undo` in the TUI — or `--undo` on the command line — returns the last tool call's files to their previous state. Bounded per project (50 calls / 64 MiB, oldest undone first). A `bash` command's writes are captured too, from a snapshot of the project tree taken before it. See [docs/checkpoints.md](docs/checkpoints.md).
+- **Undo a tool call**: every file-tool write records the bytes it replaced, so `/undo` in the TUI — or `--undo` on the command line — returns the last tool call's files to their previous state. Bounded per project (50 calls / 64 MiB, oldest undone first). A `bash` command's writes are captured too, from a snapshot of the project tree taken before it, and a `write_file` that would drop lines this session never read is refused before it happens. See [docs/checkpoints.md](docs/checkpoints.md).
 - **A measurement, before a framework**: `TINYCODE_EVAL=1 go run ./eval/runner` runs small Go tasks through three agent configurations, grades each attempt by the task's own `go test`, and reports what the trajectories say — solved tasks, noise, tokens per solved task, and now the **process** beside the outcome: steps, tool calls, whether the run read before it wrote, whether it ran the graded suite after its last write, repeats and errors, plus the pass rate on either side of each property. Gated and never in CI, because it spends money. See [docs/eval.md](docs/eval.md).
 - **Every run leaves a trajectory**: one JSONL file per run — steps, per-call durations and TTFT, tokens, cost, and each tool call with a digest of its arguments, its result size and how it ended — written to `~/.tinycode/trajectories` by default, read back with `--trajectories` and `--trajectory <id>`. Metadata only unless you ask for text, bounded at 200 runs / 64 MiB, and not writable by a tool. See [docs/trajectories.md](docs/trajectories.md).
 - **A goal that continues itself**: `/goal <objective>` stores one objective in the session — phase, round budget, blocker — and when the session goes idle the agent starts another round toward it, up to 256 rounds, with the objective, the round number and the evidence rule in the prompt. A round may complete or block the goal but never rewrite it; Ctrl+C pauses instead of retrying; a resumed or forked session comes back disarmed until you say `/goal resume` (or just "continue"). The build agent is told to create one for work that will not fit a single turn; `/goal` is the explicit path. See [docs/goals.md](docs/goals.md).
@@ -97,7 +97,7 @@ Custom **CellGrid** frame-buffer renders markdown directly in the terminal — n
 ### Line-Level Code Edit
 - **edit tool**: Search/replace editing (old_string + new_string). **7 fuzzy strategies** (exact → line-trimmed → ws-normalized → indent-flexible → escape-normalized → unicode-normalized → block-anchor) + indentation correction. Validates uniqueness. Multiple edits per call. LSP integration. 14 tests. (d067156, 34d2c17)
 - **apply_patch tool**: V4A multi-file patch format. Supports UPDATE (line-level -/+ hunks), ADD (create files), DELETE (remove files). Two-phase execution: validate all, then apply. Multi-file in one call. 9 tests. (9045176)
-- **write_file** preserved for creating new files and full rewrites. Three tools form a complementary editing system.
+- **write_file** preserved for creating new files and full rewrites; replacing an existing file needs a read of it first, because an overwrite built from a partial read is refused (`force` overrides). Three tools form a complementary editing system.
 
 ### MCP Client
 - **Native MCP client**: Connect to MCP servers via stdio (subprocess) or HTTP (remote endpoint). Config-driven via `mcp_servers` in config.json.
@@ -206,7 +206,7 @@ type Tool struct {
 ```
 
 **Line-level editing (3 tools):**
-- `write_file` — create new files / full rewrites
+- `write_file` — create new files / full rewrites (an existing file must be read first; `force` overrides)
 - `edit` — search/replace with 7 fuzzy strategies + indentation correction
 - `apply_patch` — V4A multi-file patch (UPDATE/ADD/DELETE)
 
