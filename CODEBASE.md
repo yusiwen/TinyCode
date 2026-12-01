@@ -13,6 +13,7 @@
 | `internal/notify/` | Completion announcements (roadmap D5): OSC 9 + OSC 777 by default, the platform notifier (osascript/notify-send) when asked, one duration gate, and no sound or Windows path |
 | `internal/netsafe/` | Shared SSRF policy: blocked-IP table, resolve-once + pinned-IP HTTP client, redirect re-validation, validated raw dialing (`DialValidatedContext`), optional loopback allowance |
 | `internal/browserproxy/` | Loopback filtering HTTP proxy for Chromium: validates and pins every hostname the browser contacts (CONNECT tunnels and plain HTTP) |
+| `internal/readstate/` | What a session has read, per session/task/path: the line windows and the checksum they were read at, plus whether a read was truncated before the model saw it. Backs the `write_file` guard (issue #387); in memory, bounded, and deliberately fail-open on unknown state |
 | `goal/` | The persistent completion objective and the process-local permission to continue it (D7) |
 | `lsp/` | LSP client (JSON-RPC over stdio), 4 tool wrappers, diagnostics |
 | `mcp/` | Native MCP client (stdio + HTTP transports), JSON-RPC 2.0 |
@@ -408,6 +409,7 @@ What runs today, in order:
 - **`AgentOverride`**: `MaxSteps`, `AllowedTools`, `DeniedTools`, `SystemPrompt`, `Model`, `Permissions []AgentRule` (an explicit ruleset that replaces the agent's built-in one and wins over the tool lists)
 - **`AgentRule`**: `Action`, `Resource`, `Effect` (`"allow"`/`"deny"`) — a config-local mirror of `agent.Rule`
 - **`SandboxConfig`**: `ProjectRoot`, `DenyCommands []string`, `AllowedPaths []string`
+- **`WriteGuard`** (top-level `write_guard`): `off` | `partial` (default) | `require_read` — whether `write_file` may replace a file whose content this session's reads prove incomplete. An unknown value keeps `partial` rather than silently disabling the guard (issue #387)
 - **`MCPServerConfig`**: `Name`, `Transport` ("stdio"|"http"), `Command`, `Args`, `Env`, `URL`, `Headers`
 - **`LSPConfig`**: `Enabled bool`
 - **`TruncationConfig`**: `MaxLines`, `MaxBytes`, `OutputDir`
@@ -483,7 +485,7 @@ rather than for a tool. The table and the code are held together by
 
 - **`bash`**: Shell execution with plan-mode write blocking (mkdir, rm, mv, cp, heredoc, file redirect; reads the restriction from the run context) + sandbox command blocklist; runs in its own process group, and on timeout the kill walks the process tree first so a `setsid(2)` descendant cannot escape (`tool/sysproc_unix.go` + `tool/procchildren_*.go`, `WaitDelay` guards the pipes); caps each stream at 1 MiB
 - **`read_file`**: 2000-line limit, offset/limit paging, LSP warmup fire-and-forget, sandbox path check
-- **`write_file`**: Creates parent dirs, LSP baseline + diagnostics
+- **`write_file`**: Creates parent dirs, LSP baseline + diagnostics; refuses a replacement that would drop lines this session never read (`force: true` overrides, and the result names them) — the guard reads through the same fence and sits before the checkpoint's pre-image, so a refusal records nothing and `/undo` is never guarded (issue #387)
 - **`search_files`**: path-sandbox gated (searching reads file contents); priority `rg` → `grep` → Go native `filepath.Walk`, and a rung that is installed but *fails* (a broken shim, a rejected flag) falls through to the next one instead of failing the search — the portable walk is always available (issue #4). The native walk skips dotfiles, dot-directories and binary files (a NUL byte in the first 512 bytes), and an unreadable directory costs its own files and nothing else
 - **`edit`**: 7 fuzzy strategies (exact → line-trimmed → ws-normalized → indent-flexible → escape-normalized → unicode-normalized → block-anchor with Levenshtein ≥ 0.65) + indentation correction
 - **`apply_patch`**: V4A format (`*** Begin Patch / *** Update File: / *** Add File: / *** Delete File: / *** End Patch`), 3 phases: parse → validate → apply; every target path passes the shared sandbox gate before any I/O
