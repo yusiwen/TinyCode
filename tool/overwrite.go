@@ -24,6 +24,12 @@ const (
 // `write_guard` (see SetWriteGuard).
 var writeGuardMode = WriteGuardPartial
 
+// WriteGuardMode reports the mode SetWriteGuard installed, for the posture
+// report and for tests.
+func WriteGuardMode() string {
+	return writeGuardMode
+}
+
 // SetWriteGuard applies the configured mode. An unknown value keeps the default
 // instead of disabling the guard: a typo in a config file must not silently
 // turn off the check that this option exists for.

@@ -23,6 +23,9 @@ send --key enter
 wait --text "containment:" --timeout 10s
 wait --text "hard boundary required:" --timeout 10s
 wait --text "writable roots:" --timeout 10s
+# The guard is part of the same posture, and `off` is the mode where its absence
+# would read as "a write needs a read" when it does not (issue #391).
+wait --text "write guard: partial" --timeout 10s
 screenshot /tmp/tinyscen-shots/sandbox-120x30.png --scale 2
 send --text /exit
 send --key enter
