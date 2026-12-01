@@ -821,6 +821,12 @@ func installSandboxBoundary(layers config.Layers) {
 	if dir := layers.Config().CheckpointDir; dir != "" {
 		tool.SetCheckpointRoot(expandPath(dir))
 	}
+
+	// How strictly a full-file write must be justified by what this session has
+	// read, beside the store that makes a write recoverable. The two answer one
+	// question between them: whether the write should happen at all, and whether
+	// it can be taken back (issue #387).
+	tool.SetWriteGuard(layers.Config().WriteGuard)
 }
 
 // applySandboxCapabilityPolicy turns the configured hard-boundary requirement

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/yusiwen/tinycode/internal/readstate"
 	"github.com/yusiwen/tinycode/lsp"
 )
 
@@ -155,6 +156,10 @@ func Edit() Tool {
 			if err := writeSandboxed(ctx, safePath, []byte(content), 0644); err != nil {
 				return "", fmt.Errorf("write %s: %w", path, err)
 			}
+			// The edit changed the bytes, so the observation is re-anchored to
+			// what the file is now — a view that covered every line stays
+			// complete, a window stays a window (issue #387).
+			readstate.Reanchor(ctx, path, readstate.Sum([]byte(content)), lineCount(content))
 
 			result := fmt.Sprintf("Applied %d edit(s) to %s (%d line(s) changed)%s", applied, path, totalChanges, containmentNote())
 
