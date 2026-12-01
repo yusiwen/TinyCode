@@ -151,3 +151,38 @@ func containsKey(t *testing.T, data []byte, key string) bool {
 	_, ok := fields[key]
 	return ok
 }
+
+// TestARelinkFlushKeepsTheBranchesRecord: a rename re-flushes each branch to
+// rewrite its parent link. That flush knows nothing about the branch's reads —
+// the restore before it cleared the store — so it must keep the field it loaded
+// instead of writing an empty one over it.
+func TestARelinkFlushKeepsTheBranchesRecord(t *testing.T) {
+	dir := observationTestSetup(t)
+	store := NewStore(dir)
+	parent := store.Create("TUI-p")
+	if err := parent.Append(types.Message{Role: "user", Content: "hi"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := parent.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	branch, err := store.Fork("TUI-p", 1, "br")
+	if err != nil {
+		t.Fatalf("fork: %v", err)
+	}
+	noteRead(t, branch.ID, filepath.Join(dir, "b.go"))
+	if err := branch.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, _, err := store.Rename("TUI-p", "TUI-q"); err != nil {
+		t.Fatalf("rename: %v", err)
+	}
+	reloaded, err := Load(branch.ID, dir)
+	if err != nil {
+		t.Fatalf("load branch: %v", err)
+	}
+	if len(reloaded.Observations) != 1 {
+		t.Fatalf("the re-link flush dropped the branch's record (%d left)", len(reloaded.Observations))
+	}
+}

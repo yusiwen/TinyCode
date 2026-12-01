@@ -89,6 +89,7 @@ type entry struct {
 var (
 	mu      sync.Mutex
 	seen    = map[string]entry{}
+	adopted = map[string]bool{}
 	nextSeq uint64
 )
 
@@ -276,6 +277,17 @@ func Check(ctx context.Context, path, checksum string) Verdict {
 // cut that happened in an earlier process is not evidence about this one, and
 // restoring it would refuse a write with a remedy the model cannot perform.
 func Snapshot(session string) []Observation {
+	obs, _ := SnapshotFor(session)
+	return obs
+}
+
+// SnapshotFor is Snapshot plus the answer to "does this process know anything
+// about this session at all". A session that was merely loaded from disk and
+// re-saved — a branch whose parent link a rename rewrites — must keep the field
+// it came with, because a snapshot of nothing would delete a record this process
+// never had a chance to observe. An adopted session counts even when its record
+// is now empty: that emptiness is a fact worth persisting.
+func SnapshotFor(session string) ([]Observation, bool) {
 	mu.Lock()
 	entries := make([]entry, 0, len(seen))
 	for _, e := range seen {
@@ -292,6 +304,7 @@ func Snapshot(session string) []Observation {
 		}
 		entries = append(entries, e)
 	}
+	known := adopted[session] || len(entries) > 0
 	mu.Unlock()
 
 	sort.Slice(entries, func(i, j int) bool { return entries[i].seq > entries[j].seq })
@@ -311,7 +324,7 @@ func Snapshot(session string) []Observation {
 			Windows: windows,
 		})
 	}
-	return obs
+	return obs, known
 }
 
 // Restore installs a session's observations. It replaces every entry, not only
@@ -324,6 +337,7 @@ func Restore(session string, obs []Observation) {
 	mu.Lock()
 	defer mu.Unlock()
 	seen = map[string]entry{}
+	adopted = map[string]bool{session: true}
 	// obs is newest-first; assigning from the end keeps the newest newest.
 	for i := len(obs) - 1; i >= 0; i-- {
 		o := obs[i]
@@ -356,6 +370,7 @@ func Reset() {
 	mu.Lock()
 	defer mu.Unlock()
 	seen = map[string]entry{}
+	adopted = map[string]bool{}
 }
 
 // boundLocked keeps the store from growing with the session count. Called with

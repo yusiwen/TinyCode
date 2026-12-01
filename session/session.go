@@ -117,9 +117,14 @@ func (s *Session) Flush() error {
 		}
 	}
 
-	// The guard's record is written with everything else the session owns, from
-	// the live store, so no save site can forget it (issue #389).
-	s.Observations = readstate.Snapshot(s.ID)
+	// The guard's record is written with everything else the session owns — but
+	// only when this process knows something about this session. A file that was
+	// merely loaded and re-saved (a branch whose parent link a rename rewrites)
+	// keeps the field it came with; a snapshot of nothing would delete a record
+	// this process never had (issue #389).
+	if obs, known := readstate.SnapshotFor(s.ID); known {
+		s.Observations = obs
+	}
 
 	path, err := pathFor(s.dir, s.ID)
 	if err != nil {
