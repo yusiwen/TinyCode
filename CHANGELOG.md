@@ -49,7 +49,10 @@ Nothing has landed since v0.0.8.
   harness reports what a run did beside what it achieved, and a stored baseline records
   its knobs so a later run cannot mistake a budget difference for a regression.
 
-Smaller changes, fixes and the reasoning behind them follow in the full list.
+Smaller changes, fixes and the reasoning behind them follow in the
+[full changelog](https://github.com/yusiwen/TinyCode/blob/master/CHANGELOG.md), and the
+diff against the previous release is
+[v0.0.7...v0.0.8](https://github.com/yusiwen/TinyCode/compare/v0.0.7...v0.0.8).
 <!-- release-notes:end -->
 
 ### The report prose belongs to the interface
