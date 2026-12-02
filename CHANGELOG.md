@@ -9,6 +9,21 @@ back to its change and tests.
 
 ## Unreleased
 
+### The report prose belongs to the interface
+
+`/sandbox` printed translated labels and then an English checkpoint block, and `/changes` printed an
+English report, because both were prose the tool layer built (`tool.CheckpointReport`,
+`tool.ChangeSet.Report`). In `--lang zh` the screens switched language halfway down.
+
+The tool layer now returns the numbers — `tool.CheckpointStatsNow()` and the change set itself — and
+the interface writes the sentences, which is already how the neighbouring lines work (`tier: %s`) and
+how `noteRunChanges` was written. That keeps `i18n` imported by `tui` alone; `TestTheToolPackageDoesNotImportI18n`
+pins it by parsing the package's own imports.
+
+The English wording is byte-identical, so no transcript, scenario or habit changes — only the owner
+of the text. `TestChangesReportKeepsItsEnglishWording` holds that, and the Chinese tests cover the two
+screens.
+
 ### /sandbox says which write guard is in force
 
 The posture report described the fence, the tier, the caches and what can be undone, and said
