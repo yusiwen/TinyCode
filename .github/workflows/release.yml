@@ -26,6 +26,12 @@ jobs:
       - name: Cross-compile
         run: make releases
 
+      # The release page is the changelog's own text: the block between the
+      # release-notes markers in this tag's section, or the whole section when it has
+      # none. A tag with no section fails here rather than publishing an empty page.
+      - name: Extract the release notes from the changelog
+        run: go run ./internal/release -version "${GITHUB_REF_NAME}" -out RELEASE_NOTES.md
+
       # v3 declares `using: node24`; v2 targeted Node 20 and made every release run
       # carry a deprecation annotation (issue #54).
       - name: Upload Release Assets
@@ -33,6 +39,7 @@ jobs:
         with:
           files: |
             bin/*
+          body_path: RELEASE_NOTES.md
           tag_name: ${{ github.ref_name }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

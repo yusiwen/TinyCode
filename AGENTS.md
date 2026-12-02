@@ -172,8 +172,8 @@ helper is the signal to take this route.
 
 `main.yml` jobs: `ci` (build, gofmt gate, vet, tests, `-race`, repeated run),
 `lsp`, `browser`, `tui-visual`, `cross` (linux/amd64, linux/arm64, darwin/arm64,
-windows/amd64, windows/arm64), `windows` (build, vet, and the test binaries compiled
-— the suite is not green there yet, see #358) and `staticcheck`. The annotation baseline is **not zero**: one `ubuntu-latest`
+windows/amd64, windows/arm64), `windows` (build, vet, and the whole suite on the
+platform; the group-by-group work is #358) and `staticcheck`. The annotation baseline is **not zero**: one `ubuntu-latest`
 migration notice per job, and `browser` + `tui-visual` additionally carry the
 `setup-chrome@v1` Node 20 deprecation warning. Gate on *no new* annotations:
 
@@ -181,6 +181,10 @@ migration notice per job, and `browser` + `tui-visual` additionally carry the
 gh api "repos/$(gh repo view --json nameWithOwner -q .nameWithOwner)/commits/$SHA/check-runs?per_page=50" \
   --jq '.check_runs[] | "\(.name): \(.conclusion) annotations=\(.output.annotations_count)"'
 ```
+
+Releases are cut by a tag: [docs/releasing.md](docs/releasing.md) is the checklist,
+including the `release-notes` markers the release page is extracted from and the
+checksums `make releases` writes.
 
 ## Project Structure
 

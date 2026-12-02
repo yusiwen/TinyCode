@@ -7,7 +7,50 @@ historical feature log that used to live at the end of `README.md`.
 Entries keep the commit hashes they landed with, so a line here can be traced
 back to its change and tests.
 
+The GitHub release page for a version is generated from the block between the
+`release-notes` markers in its section (see `docs/releasing.md`), so that block is
+written to stand alone; the entries below it are the full record.
+
 ## Unreleased
+
+Nothing has landed since v0.0.8.
+
+## v0.0.8 — 2026-12-02
+
+<!-- release-notes:start -->
+### Highlights
+
+- **The interface speaks Chinese.** English stays the source text; `--lang`, the config
+  and `TINYCODE_LANG` choose between them, and a coverage test keeps the catalogue in
+  step with every message the interface prints.
+- **A picture can be attached to the conversation.** `--image` and `/image` add a
+  PNG/JPEG/GIF/WebP by content, not by extension, and every provider backend carries it.
+- **Windows is a build target, and its boundary is stated.** The suite runs on
+  `windows-latest`, `internal/shell` decides `bash` vs `cmd`, and the tests that need a
+  Unix mechanism skip with a named reason instead of failing.
+- **A full-file write cannot be built from a partial read.** `write_file` refuses a
+  replacement whose payload this session's reads prove incomplete, names the lines that
+  would be lost, and lets `force: true` override; the record survives `--resume`.
+- **Branches can be addressed and repaired.** `/fork @n` keeps the first n messages,
+  `--fork`/`--compare` do the same without a terminal, and `--rename-session`/
+  `--reparent` rewrite the tree without touching a transcript.
+- **Command checks read the command.** Quoting, `${IFS}`, wrappers (`sh -c`, `xargs`) and
+  redirections are parsed before a rule is applied, and plan mode refuses a command it
+  cannot see the inside of.
+- **Four native provider backends, with failover.** A failed call can move to another
+  route, the record says which route answered, and prompt caching can be asked for and
+  observed.
+- **Goals run while nobody is watching.** A goal is visible to the model, steerable by
+  a person, survives the session, and never arms itself.
+- **Costs are accounted, not guessed.** Provider-reported usage and per-call pricing
+  reach the status bar; a cache hit is visible; the price is the one in force at the
+  hour the call was made.
+- **The evaluation measures the process too.** Every run leaves a trajectory, the
+  harness reports what a run did beside what it achieved, and a stored baseline records
+  its knobs so a later run cannot mistake a budget difference for a regression.
+
+Smaller changes, fixes and the reasoning behind them follow in the full list.
+<!-- release-notes:end -->
 
 ### The report prose belongs to the interface
 
