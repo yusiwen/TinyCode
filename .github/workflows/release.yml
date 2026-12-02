@@ -23,6 +23,12 @@ jobs:
         with:
           go-version: 1.27
 
+      # The tag, the changelog's newest section and the README badge must agree
+      # before anything is compiled. v0.0.8 was tagged while the README still said
+      # v0.0.7; this step is that mistake made impossible.
+      - name: Check the version is consistent everywhere
+        run: go run ./internal/release -check -version "${GITHUB_REF_NAME}"
+
       - name: Cross-compile
         run: make releases
 

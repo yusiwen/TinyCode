@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -127,4 +128,77 @@ func countTestFunctions(root string) (int, error) {
 		return nil
 	})
 	return n, err
+}
+
+// toolCountClaims are the places that state the total number of built-in tools.
+//
+// They are listed one by one on purpose: a blanket "[0-9]+ tools" pattern also
+// matches true statements about subsets ("the 4 LSP tools", "3 tools"), and a gate
+// that fails on a correct sentence gets switched off. Each entry is a claim that the
+// number is the whole registry, and a claim that stops matching is drift too.
+var toolCountClaims = []struct {
+	Path    string
+	What    string
+	Pattern string
+}{
+	{"README.md", "the agent-loop summary", `tool calling support \((\d+) tools:`},
+	{"README.md", "the agent table", `\* \(all (\d+) tools\)`},
+	{"README.md", "the package map", `Tool definitions \((\d+) tools \+ MCP`},
+	{"CODEBASE.md", "the summary line", `(\d+) built-in tools \+ MCP`},
+	{"CODEBASE.md", "the package map", `\| (\d+) tool implementations`},
+	{"CODEBASE.md", "the registry introduction", `registers the (\d+) tools below`},
+	{"AGENTS.md", "the project structure", `(\d+) tool definitions`},
+	{"AGENTS.md", "the tools section", `(\d+) built-in tools across categories`},
+}
+
+// TestTheDocumentedToolCountMatchesTheRegistry is the third count this repository
+// states about itself, and the one with the worst record: it said 25 while the
+// registry table listed 26, the same drift issue #188 found in the table itself.
+// The table is already held to the code by tool/documented_tools_test.go; this holds
+// the prose to the table.
+func TestTheDocumentedToolCountMatchesTheRegistry(t *testing.T) {
+	static, err := countRegistryTools("CODEBASE.md")
+	if err != nil {
+		t.Fatalf("count the registry table: %v", err)
+	}
+	if static < 20 {
+		t.Fatalf("found only %d static tools in the registry table; the scan is broken, not the docs", static)
+	}
+	for _, claim := range toolCountClaims {
+		assertDocumented(t, claim.Path, claim.Pattern, static, "built-in tools ("+claim.What+")")
+	}
+	t.Logf("the registry lists %d static tools", static)
+}
+
+// countRegistryTools counts the static rows of CODEBASE.md's Complete Tool Name
+// Registry. The mcp_* row is a family registered at runtime, not one of them, and
+// the row pattern excludes it by name.
+func countRegistryTools(path string) (int, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0, err
+	}
+	const heading = "### Complete Tool Name Registry"
+	lines := strings.Split(string(data), "\n")
+	start := -1
+	for i, line := range lines {
+		if strings.TrimSpace(line) == heading {
+			start = i + 1
+			break
+		}
+	}
+	if start < 0 {
+		return 0, fmt.Errorf("%s has no %q heading", path, heading)
+	}
+	row := regexp.MustCompile("^\\| `([a-z][a-z0-9_]*)` \\|")
+	n := 0
+	for _, line := range lines[start:] {
+		if strings.HasPrefix(line, "## ") || strings.HasPrefix(line, "### ") {
+			break
+		}
+		if row.MatchString(line) {
+			n++
+		}
+	}
+	return n, nil
 }

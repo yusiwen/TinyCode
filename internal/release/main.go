@@ -17,7 +17,25 @@ func main() {
 	version := flag.String("version", os.Getenv("GITHUB_REF_NAME"), "version to extract, e.g. v0.0.8 (default: $GITHUB_REF_NAME)")
 	path := flag.String("changelog", "CHANGELOG.md", "path to the changelog")
 	out := flag.String("out", "", "write the notes here instead of stdout")
+	check := flag.Bool("check", false, "verify that every version claim in the tree matches -version, and exit non-zero otherwise")
+	root := flag.String("root", ".", "repository root for -check")
 	flag.Parse()
+
+	if *check {
+		problems, err := CheckVersion(os.DirFS(*root), *version)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "release-check: %v\n", err)
+			os.Exit(1)
+		}
+		if len(problems) > 0 {
+			for _, problem := range problems {
+				fmt.Fprintf(os.Stderr, "release-check: %s\n", problem)
+			}
+			os.Exit(1)
+		}
+		fmt.Printf("release-check: %s is consistent with the changelog and the README\n", NormalizeVersion(*version))
+		return
+	}
 
 	data, err := os.ReadFile(*path)
 	if err != nil {

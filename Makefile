@@ -20,7 +20,7 @@ PLATFORM_LIST = \
 	windows-amd64 \
 	windows-arm64
 
-.PHONY: default build run test test-race test-repeat test-lsp test-browser test-tui-visual install-gopls install-tsls test-tuiprobe test-tuiprobe-race test-tuiprobe-examples lint-tuiprobe build-tuiprobe lint staticcheck fmt fmt-check fuzz clean all test-tui-confine releases
+.PHONY: default build run test test-race test-repeat test-lsp test-browser test-tui-visual install-gopls install-tsls test-tuiprobe test-tuiprobe-race test-tuiprobe-examples lint-tuiprobe build-tuiprobe lint staticcheck fmt fmt-check fuzz clean all test-tui-confine release-check releases
 
 default: build
 
@@ -283,6 +283,13 @@ RELEASE_FILES = $(addprefix $(NAME)-,$(notdir $(RELEASES)))
 	@command -v zip >/dev/null 2>&1 || { echo "zip is required to pack a Windows release"; exit 1; }
 	cd $(BINDIR) && zip -q $(NAME)-$*.zip $(NAME)-$*.exe
 	rm -f $(BINDIR)/$(NAME)-$*.exe
+
+# Run the release's version gate locally, before tagging:
+#   make release-check VERSION=v0.1.0
+# The release job runs the same check with the pushed tag.
+release-check:
+	@test -n "$(VERSION)" || { echo "usage: make release-check VERSION=v0.1.0"; exit 1; }
+	@go run ./internal/release -check -version "$(VERSION)"
 
 releases: $(RELEASES)
 	@# A checksum file makes a download verifiable. sha256sum is GNU's tool and shasum
