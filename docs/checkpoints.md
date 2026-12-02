@@ -92,9 +92,10 @@ The two mechanisms are deliberately independent:
   partial view — while the checkpoint buys recovery for everything the guard cannot see: `bash`
   writes, `git checkout`, an editor, and a human who passed `force`.
 - **How they fail.** A pre-image that cannot be recorded refuses the write (fail closed). An
-  observation that cannot be made — a resumed session, a fresh sub-agent, a file read with `cat`, a
-  cleared store — allows it (fail open). Refusing there would penalise every write in a session the
-  store simply does not know about.
+  observation that cannot be made — a file this session never read, a file read with `cat`, a cleared
+  store — allows it (fail open). Refusing there would penalise every write in a session the store
+  simply does not know about. A *resumed* session is no longer on this list: it inherits its record
+  with its transcript (below), and only a session that never read the file is unknown.
 
 `write_guard` in the configuration picks the mode:
 
@@ -114,12 +115,16 @@ both go through `TuiModel.adoptSession`, the one function that swaps everything 
 resumed session therefore keeps its guard, not just its transcript; a *fork* starts without one,
 because a branch is a different context and inherits only the messages up to its fork point.
 
-Two limits worth knowing. A read that the harness truncates before the model receives it is not a
+Three limits worth knowing. A read that the harness truncates before the model receives it is not a
 view at all: the result is cut to a head-and-tail preview, so the coverage claim is dropped rather
 than trusted (`agent/readview.go`), and a truncation is not persisted either — a cut that happened in
-an earlier process says nothing about this one. And what the file carries is capped at the 512 most
-recent paths per session: past that, the oldest are re-read after a resume, which is the same
-fail-open state as a file that session never read.
+an earlier process says nothing about this one. What the file carries is capped at the 512 most recent
+paths per session: past that, the oldest are re-read after a resume, which is the same fail-open state
+as a file that session never read. And the guard asserts what the **session** has read, not what
+survives in the model's current request window: a read the compressor has since summarized away still
+counts, because the session did read it. That is a deliberate boundary rather than an oversight — the
+other question, keeping a read through compaction, belongs to `session.KeptPaths` (roadmap B5/S4), and
+answering it here would make the guard's verdict depend on the compressor's head/tail split.
 
 ## How a command's changes are captured
 
