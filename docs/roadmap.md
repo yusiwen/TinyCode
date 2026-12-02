@@ -11,17 +11,18 @@ table never trails the prose.
 
 ## Where the entries stand
 
-The source inventory lists 39 items; this document carries 45 entries: D7 and F4 were recorded after it,
-F5, F6 and F7 were filed on 2026-11-19 from measuring the harness itself, and H4 was filed on 2026-11-28
-for the branch-handling gaps (see *Provenance and method*).
+The source inventory lists 39 items; this document carries 46 entries: D7 and F4 were recorded after it,
+F5, F6 and F7 were filed on 2026-11-19 from measuring the harness itself, H4 was filed on 2026-11-28
+for the branch-handling gaps, and C9 was recorded on 2026-12-01 when the write guard landed (see
+*Provenance and method*).
 
 | State | Entries | Note |
 | :--- | ---: | :--- |
-| Delivered | 30 | the entry's **Picked up** line names the issue that landed it |
+| Delivered | 31 | the entry's **Picked up** line names the issue that landed it |
 | Refuted | 1 | E5 — the capability exists, recorded so it is not re-filed |
 | In progress | 1 | H4's S1 is delivered; the rest of H4 is recorded and not started |
 | Not started | 13 | verified gaps; F5, F6 and F7 name a filed issue, the other ten have none |
-| **Total** | **45** | counted by the command below the table |
+| **Total** | **46** | counted by the command below the table |
 
 The count in the Total row is a number written into a document, so one command has to reproduce it — and
 before 2026-11-19 this one reproduced **0**: it was written `-Ec` (extended regex) with BRE's `\|` for
@@ -30,7 +31,7 @@ The `[|]` form is extended-regex-safe *and* safe inside a table cell, which is w
 
 ```bash
 grep -Ec '^[|] [A-H][0-9] [|] .* [|] (Delivered —|Refuted|In progress|Not started)' docs/roadmap.md
-# 45
+# 46
 ```
 
 **Open work**: H4's S1 is delivered and the rest of H4 is recorded but not started, so nothing else on
@@ -74,6 +75,7 @@ are about.
 | C6 | Isolation has only one tier | Delivered — #327 |
 | C7 | No command confinement on macOS | Delivered — #247 |
 | C8 | No Windows support | Delivered — #356 |
+| C9 | A full-file write replaces whatever is on disk, whatever the session has read | Delivered — #387, #389, #391 |
 | D1 | No image input | Delivered — #354 |
 | D2 | No audio | Not started |
 | D3 | No desktop computer use | Not started |
@@ -108,7 +110,10 @@ are about.
   the source report. They were recorded 2026-10-19 from a capability-by-capability comparison with a
   harness that has persistent goals, and every reference in them was checked with the same rule as
   the rest — a counted search or an exit code, never a sample. H4 was recorded 2026-11-28 from the
-  boundaries H3's delivery left open, and its references are pinned to the tree of that day.
+  boundaries H3's delivery left open, and its references are pinned to the tree of that day. C9 was
+  recorded 2026-12-01, after the work landed: it was not in the source report either, and it is here
+  because the gap it names is the one a reader is most likely to assume away — a full-file write used
+  to accept any payload the model could produce, and nothing in the tree recorded what had been read.
 - **Re-checked**: every item was verified against the source with counted or exit-coded searches
   (`rg -c`, `rg -q`; exit 1 = no match, exit 2 = searched wrong) rather than by sampling. Nothing
   here rests on a truncated listing.
@@ -149,7 +154,7 @@ Every reference was checked against `7e6b017` (83 references, none missing, veri
 that was itself mutation-tested: a renamed file and an out-of-range line each make it fail). The
 line numbers are pinned to that baseline and **will drift** as the code moves. The durable part of
 an entry is its file and symbol; read a line number as a starting point, not as a fact about the
-current tree. D7, F5–F7 and H4 are the exceptions: they were recorded later, so their references are
+current tree. D7, F5–F7, H4 and C9 are the exceptions: they were recorded later, so their references are
 pinned to the tree of the day each was filed.
 
 ---
@@ -694,6 +699,37 @@ pinned to the tree of the day each was filed.
   (control: three `*_darwin.go` files exist); the CI cross matrix matches
   (`.github/workflows/main.yml:146-148`).
 - **Effort**: ~10–20 d.
+
+### C9 — A full-file write replaces whatever is on disk, whatever the session has read
+
+- **Picked up**: [#387](https://github.com/yusiwen/TinyCode/issues/387) — S1 recorded what a session
+  read and refused a `write_file` whose payload would drop lines the session never saw, with `force`
+  as the stated way past it; S2 added the `require_read` rung.
+  [#389](https://github.com/yusiwen/TinyCode/issues/389) made the record survive `--resume`, and
+  [#391](https://github.com/yusiwen/TinyCode/issues/391) made `/sandbox` name the mode in force.
+- **Delivered 2026-12-01** (#388, #393, #394): `internal/readstate` holds the line windows and the
+  checksum each was read at, per session/task/path; `read_file` records what it showed, the loop drops
+  the claim when the harness truncates the result before the model receives it
+  (`agent/readview.go`), and `write_file` refuses what the record proves incomplete before any
+  pre-image is written or `/undo` entry exists. `session.Session.Observations` carries the record
+  through a save and `TuiModel.adoptSession` restores it, so a resume keeps the guard while a fork
+  starts without one; a rename carries it to the new id. `write_guard` selects `off`, `partial`
+  (default) or `require_read`. Gates: `tool/writeguard_test.go`,
+  `internal/readstate/readstate_test.go`, `session/observations_test.go`,
+  `tui/resume_guard_test.go`, and the `resume-guard`, `resume-guard-partial` and `sandbox-command`
+  scenarios. Boundaries: `bash` reads and writes are invisible to it, `edit`/`apply_patch` are bounded
+  and content-verified instead of gated, and keeping a read through **compaction** is
+  `KeptPaths`' question (B5/S4), not the guard's.
+- **Gap**: `write_file` replaced the whole file from any payload the model produced. `read_file` hands
+  out windows, so a model that had read lines 61-420 of a 900-line file could write back 420 lines and
+  delete the rest, and the only feedback was `Wrote N bytes`. Nothing recorded what a session had
+  read, and the checkpoint store — which makes that loss recoverable — cannot tell the actor that
+  caused it.
+- **Evidence** (at `513efd5`, the `master` before #387): `tool/filesystem.go:137` — `WriteFile` gates
+  the path, snapshots the LSP baseline and writes, with no check of what was read (`ReadFile` at
+  `tool/filesystem.go:21` is where a window is served); `git grep -c 'readstate\|readSet\|seenFiles'
+  513efd5 -- '*.go'` → exit 1, no read record existed anywhere; the session file carried the
+  transcript, todos, goal and kept paths but nothing about reads (`session/session.go:19`).
 
 ---
 
