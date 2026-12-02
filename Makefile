@@ -20,7 +20,7 @@ PLATFORM_LIST = \
 	windows-amd64 \
 	windows-arm64
 
-.PHONY: default build run test test-race test-repeat test-lsp test-browser test-tui-visual install-gopls install-tsls test-tuiprobe test-tuiprobe-race test-tuiprobe-examples lint-tuiprobe build-tuiprobe lint staticcheck fmt fmt-check fuzz clean all test-tui-confine
+.PHONY: default build run test test-race test-repeat test-lsp test-browser test-tui-visual install-gopls install-tsls test-tuiprobe test-tuiprobe-race test-tuiprobe-examples lint-tuiprobe build-tuiprobe lint staticcheck fmt fmt-check fuzz clean all test-tui-confine releases
 
 default: build
 
@@ -263,20 +263,39 @@ windows-arm64:
 all: $(PLATFORM_LIST)
 	@echo "Built all platforms: $(PLATFORM_LIST)"
 
-# Release builds: cross-compile all platforms and create compressed archives
-gz_releases = $(addsuffix .tar.gz, $(PLATFORM_LIST))
-zip_releases = $(addsuffix .zip, $(PLATFORM_LIST))
+# Release builds: cross-compile all platforms and create one archive per platform.
+# Unix gets a .tar.gz; Windows gets a .zip, because an archive with an .exe inside is
+# what a Windows user expects to download. Both patterns name the binary they pack:
+# the Windows one carries the .exe suffix, which the first template did not, so the
+# Windows archives could never be built (found while preparing v0.0.8).
+gz_releases = $(addsuffix .tar.gz, $(filter-out windows-%,$(PLATFORM_LIST)))
+zip_releases = $(addsuffix .zip, $(filter windows-%,$(PLATFORM_LIST)))
+RELEASES = $(gz_releases) $(zip_releases)
+# The archives as they land in bin/: the make targets are bare platform names, the
+# files a downloader sees carry the program's name.
+RELEASE_FILES = $(addprefix $(NAME)-,$(notdir $(RELEASES)))
 
 %.tar.gz: %
 	tar czf $(BINDIR)/$(NAME)-$*.tar.gz -C $(BINDIR) $(NAME)-$*
 	rm -f $(BINDIR)/$(NAME)-$*
 
 %.zip: %
-	cd $(BINDIR) && zip $(NAME)-$*.zip $(NAME)-$*
-	rm -f $(BINDIR)/$(NAME)-$*
+	@command -v zip >/dev/null 2>&1 || { echo "zip is required to pack a Windows release"; exit 1; }
+	cd $(BINDIR) && zip -q $(NAME)-$*.zip $(NAME)-$*.exe
+	rm -f $(BINDIR)/$(NAME)-$*.exe
 
-releases: $(gz_releases)
-	@echo "Release archives: $(gz_releases)"
+releases: $(RELEASES)
+	@# A checksum file makes a download verifiable. sha256sum is GNU's tool and shasum
+	@# is what macOS ships, and `make releases` has to work on both; the release job
+	@# uploads bin/*, so SHA256SUMS travels with the archives it describes.
+	@cd $(BINDIR) && rm -f SHA256SUMS && \
+		if command -v sha256sum >/dev/null 2>&1; then \
+			sha256sum $(notdir $(RELEASE_FILES)); \
+		else \
+			shasum -a 256 $(notdir $(RELEASE_FILES)); \
+		fi > SHA256SUMS
+	@echo "Release archives: $(RELEASE_FILES)"
+	@echo "Checksums: $(BINDIR)/SHA256SUMS"
 
 # Fuzz targets, as "<package>:<function>". `go test -fuzz` runs exactly one
 # target per invocation, so this loops over the list. The seed corpus of every
