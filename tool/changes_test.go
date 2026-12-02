@@ -105,9 +105,6 @@ func TestRunChangesReportsTheWholeTree(t *testing.T) {
 	if !changes.Empty() {
 		t.Fatalf("a clean tree reported %+v", changes.Files)
 	}
-	if got := changes.Report(); got != "No changes in the working tree." {
-		t.Fatalf("clean report = %q", got)
-	}
 
 	toolWrite(t, 1, filepath.Join(root, "gone.go"), "x\n")
 	call, ok, err := LastCall("s1")
@@ -126,9 +123,10 @@ func TestRunChangesReportsTheWholeTree(t *testing.T) {
 	}
 }
 
-// TestRunChangesReportNamesBothGroups pins the report's text: the reader has to
-// be able to tell "this run" from "other" without reading the code.
-func TestRunChangesReportNamesBothGroups(t *testing.T) {
+// TestRunChangesSplitsTheTreeByAttribution: the two groups are what the report
+// renders, and splitting them is this package's job; the wording is the
+// interface's (issue #396).
+func TestRunChangesSplitsTheTreeByAttribution(t *testing.T) {
 	root := changesRepo(t)
 	toolWrite(t, 1, filepath.Join(root, "a.go"), "1\n2\n3\n")
 	writeFile(t, filepath.Join(root, "b.txt"), "b\n")
@@ -137,19 +135,17 @@ func TestRunChangesReportNamesBothGroups(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunChanges: %v", err)
 	}
-	report := changes.Report()
-	for _, want := range []string{
-		"2 file(s) changed, +4/-0",
-		"1 written by this run's tool calls, 1 other",
-		"a.go",
-		"this run",
-		"b.txt",
-		"other",
-		"A shell command can write files the checkpoint does not see",
-	} {
-		if !strings.Contains(report, want) {
-			t.Errorf("report is missing %q:\n%s", want, report)
-		}
+	if len(changes.Files) != 2 || len(changes.Run()) != 1 || len(changes.Other()) != 1 {
+		t.Fatalf("files=%d run=%d other=%d, want 2/1/1", len(changes.Files), len(changes.Run()), len(changes.Other()))
+	}
+	if run := changes.Run()[0]; run.Path != "a.go" || !run.ByRun {
+		t.Errorf("run group = %+v, want a.go", run)
+	}
+	if other := changes.Other()[0]; other.Path != "b.txt" || other.ByRun {
+		t.Errorf("other group = %+v, want b.txt", other)
+	}
+	if added, removed := changes.Totals(); added != 4 || removed != 0 {
+		t.Errorf("totals = +%d/-%d, want +4/-0", added, removed)
 	}
 }
 

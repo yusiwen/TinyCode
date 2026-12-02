@@ -1533,7 +1533,7 @@ A project-local .tinycode/config.json cannot declare hooks.`))
 			m.appendSystem(i18n.T("Changes: %v", err))
 			return m, nil
 		}
-		m.appendSystem(changes.Report())
+		m.appendSystem(changesReport(changes))
 		return m, nil
 
 	case "/undo":
