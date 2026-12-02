@@ -4,15 +4,16 @@
 //
 // Two properties are deliberate:
 //
-//   - It fails open on unknown state. A session that never read a file, a
-//     resumed session, a fresh sub-agent and a file read with `cat` are all
-//     indistinguishable from "nothing to assert", and refusing those writes
-//     would change the agent's behaviour far more than the loss it prevents.
-//     Only an observation that exists and provably does not cover the file can
-//     refuse a write.
-//   - It is per process and in memory. An observation is worth having only
-//     while the session that made it is the one writing; a resumed session
-//     re-reads instead of inheriting a claim it cannot verify.
+//   - It fails open on unknown state. A file this session never read, one read
+//     with `cat`, a cleared store: none of them can be judged, and refusing
+//     those writes would change the agent's behaviour far more than the loss it
+//     prevents. Only an observation that exists and provably does not cover the
+//     file can refuse a write.
+//   - The record belongs to the session, and travels in its file. It is written
+//     on every save and restored where a session is adopted (issue #389), so a
+//     resume keeps the guard; a branch starts without one. What a session was
+//     only loaded-and-re-saved for — a rename re-linking it — keeps the field it
+//     came with rather than being overwritten by an empty snapshot.
 package readstate
 
 import (
@@ -380,7 +381,7 @@ func boundLocked() {
 		return
 	}
 	seen = map[string]entry{}
-	tlog.Warn("readstate", "dropped", "reason", strconv.Itoa(maxEntries)+" observations exceeded; the write guard stops knowing, which is the same fail-open state as a resumed session")
+	tlog.Warn("readstate", "dropped", "reason", strconv.Itoa(maxEntries)+" observations exceeded; the write guard stops knowing, which is the same fail-open state as a file no session read")
 }
 
 // merge unions windows, clamping them to the file and joining adjacent ones so
