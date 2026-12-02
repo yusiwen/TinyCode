@@ -516,10 +516,10 @@ func TestRetentionDropsAnUndoneCallToMeetTheSizeBound(t *testing.T) {
 	}
 }
 
-// TestCheckpointReportStatesTheBoundary pins the sentence a user has to be able to
-// read: what is captured, and — the half that would otherwise be assumed — what is
-// not.
-func TestCheckpointReportStatesTheBoundary(t *testing.T) {
+// TestCheckpointStatsReportsTheNumbers pins the data the report quotes: where the
+// store is, how many calls it holds and how many can still be undone, and the
+// three bounds. The sentences built from them are the interface's (issue #396).
+func TestCheckpointStatsReportsTheNumbers(t *testing.T) {
 	project, _ := checkpointTestSetup(t)
 	ctx := context.Background()
 	target := DefaultSandbox.ResolvePath(filepath.Join(project, "reported.txt"))
@@ -527,10 +527,17 @@ func TestCheckpointReportStatesTheBoundary(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	report := CheckpointReport()
-	for _, want := range []string{"checkpoints:", CheckpointRoot(), "still undoable", "not captured:", "bash"} {
-		if !strings.Contains(report, want) {
-			t.Errorf("the report does not mention %q:\n%s", want, report)
-		}
+	stats := CheckpointStatsNow()
+	if stats.Dir != CheckpointRoot() || stats.Dir == "" {
+		t.Errorf("dir = %q, want the store root %q", stats.Dir, CheckpointRoot())
+	}
+	if stats.Err != nil {
+		t.Fatalf("stats err: %v", stats.Err)
+	}
+	if stats.Calls != 1 || stats.Undoable != 1 {
+		t.Errorf("calls=%d undoable=%d, want 1/1", stats.Calls, stats.Undoable)
+	}
+	if stats.MaxCalls != checkpointMaxCalls || stats.MaxBytesMiB != int(checkpointMaxBytes>>20) || stats.MaxFileMiB != int(checkpointSnapshotMaxFileBytes>>20) {
+		t.Errorf("bounds = %d calls, %d MiB, %d MiB — not the package's own limits", stats.MaxCalls, stats.MaxBytesMiB, stats.MaxFileMiB)
 	}
 }

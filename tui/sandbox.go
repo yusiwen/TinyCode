@@ -105,7 +105,24 @@ func sandboxReport() string {
 	// the line that matters is the one naming what is *not* captured: a user who
 	// reads "checkpoints" and assumes their bash edits are recoverable has been
 	// misled by omission (issue #234).
-	b.WriteString("  " + tool.CheckpointReport())
+	// The checkpoint block: what is kept, what it covers, and the half a user
+	// would otherwise assume. The tool layer returns the numbers and the
+	// interface writes the words, so these lines are translated like the ones
+	// above them (issue #396).
+	stats := tool.CheckpointStatsNow()
+	switch {
+	case stats.Dir == "":
+		b.WriteString(i18n.T("  checkpoints: unavailable (no home directory, so no write can be recorded)\n"))
+	case stats.Err != nil:
+		b.WriteString(i18n.T("  checkpoints: %s (unreadable: %v)\n", stats.Dir, stats.Err))
+	default:
+		b.WriteString(i18n.T("  checkpoints: %s\n", stats.Dir))
+		b.WriteString(i18n.T("    %d call(s) kept, %d still undoable; the newest %d calls and %d MiB are kept, oldest undone calls first\n",
+			stats.Calls, stats.Undoable, stats.MaxCalls, stats.MaxBytesMiB))
+		b.WriteString(i18n.T("    file tools: recorded before every write\n"))
+		b.WriteString(i18n.T("    bash commands: recorded from a snapshot of the project tree taken before the command\n"))
+		b.WriteString(i18n.T("    not captured: paths outside the project root, files over %d MiB, and effects outside the filesystem\n", stats.MaxFileMiB))
+	}
 
 	return b.String()
 }

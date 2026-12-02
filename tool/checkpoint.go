@@ -336,30 +336,48 @@ func collectUnreferencedObjects(store string) error {
 	})
 }
 
-// CheckpointReport describes the store for the /sandbox command: where it is,
-// how much is in it, and — the part a user has to know to trust it — what it
-// does not capture.
-func CheckpointReport() string {
-	dir := CheckpointRoot()
-	if dir == "" {
-		return "checkpoints: unavailable (no home directory, so no write can be recorded)\n"
+// CheckpointStats is what the /sandbox report needs from the store: where it
+// is, how much is in it, and the bounds its sentences quote. The sentences
+// themselves belong to the interface — this package is imported by the agent,
+// the sub-agents, the hooks and the eval runner, none of which draws a screen
+// (issue #396).
+type CheckpointStats struct {
+	// Dir is empty when no home directory is available, which the report says
+	// instead of showing an empty path.
+	Dir string
+	// Err is set when the store exists but cannot be read.
+	Err         error
+	Calls       int
+	Undoable    int
+	MaxCalls    int
+	MaxBytesMiB int
+	MaxFileMiB  int
+}
+
+// CheckpointStatsNow reads the store for the report. It performs the one
+// listing the report needs and nothing else.
+func CheckpointStatsNow() CheckpointStats {
+	stats := CheckpointStats{
+		Dir:         CheckpointRoot(),
+		MaxCalls:    checkpointMaxCalls,
+		MaxBytesMiB: int(checkpointMaxBytes >> 20),
+		MaxFileMiB:  int(checkpointSnapshotMaxFileBytes >> 20),
+	}
+	if stats.Dir == "" {
+		return stats
 	}
 	calls, err := ListCalls(0)
 	if err != nil {
-		return fmt.Sprintf("checkpoints: %s (unreadable: %v)\n", dir, err)
+		stats.Err = err
+		return stats
 	}
-	undoable := 0
+	stats.Calls = len(calls)
 	for _, call := range calls {
 		if !call.Restored() {
-			undoable++
+			stats.Undoable++
 		}
 	}
-	return fmt.Sprintf("checkpoints: %s\n"+
-		"  %d call(s) kept, %d still undoable; the newest %d calls and %d MiB are kept, oldest undone calls first\n"+
-		"  file tools: recorded before every write\n"+
-		"  bash commands: recorded from a snapshot of the project tree taken before the command\n"+
-		"  not captured: paths outside the project root, files over %d MiB, and effects outside the filesystem\n",
-		dir, len(calls), undoable, checkpointMaxCalls, checkpointMaxBytes>>20, checkpointSnapshotMaxFileBytes>>20)
+	return stats
 }
 
 // checkpointStoreDir resolves the store for the project in flight. The key

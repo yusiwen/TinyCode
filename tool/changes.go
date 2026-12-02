@@ -67,36 +67,6 @@ func (c ChangeSet) Totals() (added, removed int) {
 	return added, removed
 }
 
-// Report renders the change set for the transcript: one line per file, marked
-// with who wrote it, and a note about what the checkpoint cannot see.
-func (c ChangeSet) Report() string {
-	if c.Empty() {
-		return "No changes in the working tree."
-	}
-	added, removed := c.Totals()
-	var b strings.Builder
-	fmt.Fprintf(&b, "%d file(s) changed, +%d/-%d — %d written by this run's tool calls, %d other.\n",
-		len(c.Files), added, removed, len(c.Run()), len(c.Other()))
-	width := 0
-	for _, file := range c.Files {
-		if len(file.Path) > width {
-			width = len(file.Path)
-		}
-	}
-	if width > 60 {
-		width = 60
-	}
-	for _, file := range c.Files {
-		label := "other"
-		if file.ByRun {
-			label = "this run"
-		}
-		fmt.Fprintf(&b, "  %-2s  %-*s  +%d/-%d  %s\n", file.Status, width, file.Path, file.Added, file.Removed, label)
-	}
-	b.WriteString("A shell command can write files the checkpoint does not see; `git status` is the full truth.")
-	return b.String()
-}
-
 // RunChanges reports the working tree with each change attributed to the run's
 // tool calls when a checkpoint names it.
 //

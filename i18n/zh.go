@@ -315,4 +315,19 @@ var chinese = map[string]string{
 	"  write guard: off — an overwrite needs no read\n":                      "  写入守卫：off —— 覆盖无需读取\n",
 	"  write guard: partial — an overwrite from a partial read is refused\n": "  写入守卫：partial —— 只读了一部分的覆盖会被拒绝\n",
 	"  write guard: require_read — an existing file must be read first\n":    "  写入守卫：require_read —— 替换已有文件前必须先读取\n",
+
+	// The /sandbox checkpoint block and the /changes report (issue #396). Own
+	// alignment group so a long key cannot re-space the table above.
+	"  checkpoints: unavailable (no home directory, so no write can be recorded)\n": "  检查点：不可用（没有主目录，无法记录任何写入）\n",
+	"  checkpoints: %s (unreadable: %v)\n":                                          "  检查点：%s（无法读取：%v）\n",
+	"  checkpoints: %s\n":                                                           "  检查点：%s\n",
+	"    %d call(s) kept, %d still undoable; the newest %d calls and %d MiB are kept, oldest undone calls first\n": "    保留 %d 次调用，其中 %d 次仍可撤销；最多保留最近 %d 次调用和 %d MiB，先丢弃已撤销的旧调用\n",
+	"    file tools: recorded before every write\n":                                                                "    文件工具：每次写入前记录\n",
+	"    bash commands: recorded from a snapshot of the project tree taken before the command\n":                   "    bash 命令：从命令执行前拍摄的项目树快照记录\n",
+	"    not captured: paths outside the project root, files over %d MiB, and effects outside the filesystem\n":    "    未捕获：项目根之外的路径、超过 %d MiB 的文件，以及文件系统之外的影响\n",
+	"No changes in the working tree.":                                                "工作树没有变化。",
+	"%d file(s) changed, +%d/-%d — %d written by this run's tool calls, %d other.\n": "%d 个文件有改动，+%d/-%d —— 本次运行的工具调用写入 %d 个，其他 %d 个。\n",
+	"other":    "其他",
+	"this run": "本次运行",
+	"A shell command can write files the checkpoint does not see; `git status` is the full truth.": "shell 命令可以写入检查点看不到的文件；`git status` 才是全貌。",
 }
