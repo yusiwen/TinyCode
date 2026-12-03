@@ -34,7 +34,8 @@ which skipped, with the reason, is the point of that job.
 
 ## Adding a scenario
 
-Three routes, in the order to try them. `AGENTS.md` carries the short version.
+Three routes, in the order to try them. This page is the reference; `AGENTS.md` keeps
+only the rule that applies to all of them.
 
 ### 1. A frame in the suite (default)
 
@@ -80,7 +81,8 @@ step; see [tuiprobe/docs/scenario.md](../tuiprobe/docs/scenario.md). The runner 
 the files with `make test-tui-scenarios`, which is what the `tui-visual` job does.
 `--gate TUI_SHOT` makes each file a no-op that prints why it skipped.
 
-Three files today:
+There are 46 files today (`ls tui/testdata/scenarios/*.scenario | wc -l`); the ones to
+read first are:
 
 - `startup.scenario` — the real binary at 80x24, the startup frame, `fit --size 80x24`,
   the documented double Ctrl+C, and the exit code read from the program's own exit
