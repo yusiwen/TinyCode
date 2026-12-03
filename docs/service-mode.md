@@ -111,6 +111,11 @@ data: {"v":1,"run_id":"run-3f2a9c11","seq":7,"ts":"2026-11-30T10:00:00Z","type":
   a quiet run. `run.end` is always the last event, and its `stop_reason` is one of E4's
   (`final`, `budget`, `blocked`, `step_limit`, `cancelled`, `error`) — one vocabulary for a run,
   whether it is read from the stream or from the trajectory.
+- `call_id` is unique within a run: the agent's tool event carries the provider's own id, which two
+  backends repeat (Gemini and Ollama name a call by its function), so the adapter builds the wire id
+  from the step and the call's position in it. `step` is the run's 0-based counter, the same one the
+  trajectory records; `bytes` on `tool.result` is the size of the text the model received, after
+  truncation, because that is what the run consumed.
 - The envelope is versioned (`"v":1`): a field may be added, never repurposed, and a client must ignore
   fields it does not know. That rule is what lets every seam in §10 stay additive.
 - A comment line `: ping` every 15 s keeps an idle stream alive through a buffering proxy.

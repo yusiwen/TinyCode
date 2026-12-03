@@ -202,6 +202,26 @@ func toolStatus(result string) string {
 	return "ok"
 }
 
+// WireToolStatus maps a tool result to the vocabulary a client sees: ok, error
+// or denied.
+//
+// The trajectory keeps its finer set — ok, error, refused, blocked, repeated —
+// because a reader of the record wants to know which one happened. A consumer
+// acting on the result needs less: refused and blocked both mean "the caller may
+// not do this", and repeated is a failure of the call, so the two collapse into
+// denied and error respectively. The mapping lives here, beside the finer
+// classification, so the two cannot drift (issues #406, #385).
+func WireToolStatus(result string) string {
+	switch toolStatus(result) {
+	case "refused", "blocked":
+		return types.RunStatusDenied
+	case "error", "repeated":
+		return types.RunStatusError
+	default:
+		return types.RunStatusOK
+	}
+}
+
 // costSince subtracts what the session had already spent, per unit, so a run's
 // line reports the run rather than the session. A unit that did not move is
 // omitted rather than recorded as zero.

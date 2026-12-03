@@ -92,7 +92,53 @@ type StreamCallbacks struct {
 	OnCost           func(event CostEvent)                     // called once per LLM call, including one whose cost is unknown
 	OnRetry          func(attempt, maxAttempts int, err error) // called before a provider request is re-sent after a transient failure
 	OnFailover       func(from, to string, err error)          // called before a request is sent to another route, once per failed route
+	// OnRunEvent carries the same three boundaries with the identity the
+	// string callbacks above cannot: which call it was, where it sat in its
+	// step, and how it ended. A front end that renders text keeps using the
+	// callbacks above; a consumer that has to correlate a call with its result —
+	// a service streaming events, an evaluator reading a run — needs this one.
+	// Tool results arrive from the execution goroutines, so a consumer that
+	// appends to shared state has to serialize the calls itself.
+	OnRunEvent func(event RunEvent)
 }
+
+// RunEvent is one observation on a run's event seam: a tool call about to run,
+// its result, or the end of a step. The three fields that only apply to one
+// kind are zero elsewhere.
+//
+// A step.done marks the boundary the TUI's OnStepDone signals: the step's tools
+// finished and another step follows. The final answer ends the run instead of
+// starting one, so it has no boundary of its own.
+//
+// (Step, Index) is the unique identity of a tool call within a run, which is
+// what a consumer correlates a result with. CallID is the provider's own id and
+// is not unique on every route: Gemini and Ollama name a call by its function,
+// so two calls to the same tool in one step share it.
+type RunEvent struct {
+	Type   string // RunEventToolCall, RunEventToolResult or RunEventStepDone
+	Step   int    // the loop's step number, the one the trajectory records
+	Index  int    // tool events: position within the step
+	CallID string // tool events: the provider's call id
+	Name   string // tool events: the tool name
+	Status string // tool.result: RunStatusOK, RunStatusError or RunStatusDenied
+	Bytes  int    // tool.result: size of the text the model received
+}
+
+// The kinds a RunEvent can carry.
+const (
+	RunEventToolCall   = "tool.call"
+	RunEventToolResult = "tool.result"
+	RunEventStepDone   = "step.done"
+)
+
+// The outcome vocabulary a tool result travels with. It is coarser than the
+// trajectory's on purpose: a record a person reads benefits from refused versus
+// blocked, while a client only needs to know whether it may act on the result.
+const (
+	RunStatusOK     = "ok"
+	RunStatusError  = "error"
+	RunStatusDenied = "denied"
+)
 
 // Usage is the token accounting a provider reported for one request.
 //
