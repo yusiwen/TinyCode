@@ -13,7 +13,29 @@ written to stand alone; the entries below it are the full record.
 
 ## Unreleased
 
-Nothing has landed since v0.0.8.
+## Unreleased
+
+### A release's version has to agree with every document that states it
+
+v0.0.8 was tagged while the README badge still said v0.0.7: the tag was right and the
+tree it published was not, and nothing noticed because the badge is not read by any
+test. The release job now runs a version gate before it compiles anything —
+`internal/release -check` — which fails when the changelog's newest section is not the
+tag, when a claim in `internal/release/version.go` states another version, or when a
+claim cannot be found at all (a badge that stopped matching is drift too). The claims
+are listed one file at a time because a claim is a place that names the *current*
+version, and a historical mention is not one.
+
+The same pass found the third count this repository states about itself: the README,
+CODEBASE and AGENTS all said 25 tools while the registry table listed 26 (run_tests
+had been added and the number was not). `TestTheDocumentedToolCountMatchesTheRegistry`
+now holds the prose to the table, the way `tool/documented_tools_test.go` holds the
+table to the code, and the claim list is explicit so a true sentence about a subset
+("the 4 LSP tools") cannot trip it.
+
+Also: the README badge is v0.0.8, `make release-check VERSION=…` runs the gate locally,
+and `docs/releasing.md` records both the gate and the order in which the release job
+runs its checks.
 
 ## v0.0.8 — 2026-12-02
 
