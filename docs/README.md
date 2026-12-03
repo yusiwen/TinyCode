@@ -46,6 +46,7 @@ Each of these records why something is the way it is, or the number it was decid
 | [pricing-decision.md](pricing-decision.md) | What model pricing ships, and what it will not (2026-10-14) |
 | [eval.md](eval.md) | The evaluation spike: what it measures, why it is gated |
 | [repo-index-spike.md](repo-index-spike.md) | Whether a repository index is needed: the measurement (2026-10-28) |
+| [service-mode.md](service-mode.md) | The local service mode E2 will build: exposure, the token, permissions without a terminal, the HTTP surface and the event contract — §9 awaits confirmation (2026-11-30) |
 
 ## Process
 
