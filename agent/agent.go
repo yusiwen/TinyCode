@@ -721,7 +721,7 @@ func (a *Agent) RunWithImages(ctx context.Context, prompt string, images []types
 		messages = append(messages, assistantMsg)
 
 		// Execute each tool call and collect results
-		for _, tc := range toolCalls {
+		for idx, tc := range toolCalls {
 			tlog.Debug("agent.loop", "tool_check", "step", step, "tool", tc.Name, "has_callbacks", callbacks != nil, "has_ontoolcall", callbacks != nil && callbacks.OnToolCall != nil)
 			if callbacks != nil && callbacks.OnToolCall != nil {
 				// Extract a short argument summary for display
@@ -741,6 +741,15 @@ func (a *Agent) RunWithImages(ctx context.Context, prompt string, images []types
 					}
 				}
 				callbacks.OnToolCall(tc.Name, argSummary)
+			}
+			if callbacks != nil && callbacks.OnRunEvent != nil {
+				callbacks.OnRunEvent(types.RunEvent{
+					Type:   types.RunEventToolCall,
+					Step:   step,
+					Index:  idx,
+					CallID: tc.ID,
+					Name:   tc.Name,
+				})
 			}
 		}
 		tlog.Info("agent.loop", "tool calls", "step", step, "count", len(toolCalls))
@@ -881,6 +890,21 @@ func (a *Agent) RunWithImages(ctx context.Context, prompt string, images []types
 				// back from (issue #387).
 				noteTruncatedRead(ctx, callScope, tc.Name, tc.Arguments, trunc.OmittedLines)
 
+				// The size is what the model received, not what the tool
+				// produced: a consumer that budgets on it is budgeting on what
+				// the run actually consumed.
+				if callbacks != nil && callbacks.OnRunEvent != nil {
+					callbacks.OnRunEvent(types.RunEvent{
+						Type:   types.RunEventToolResult,
+						Step:   step,
+						Index:  idx,
+						CallID: tc.ID,
+						Name:   tc.Name,
+						Status: WireToolStatus(result),
+						Bytes:  len(trunc.Content),
+					})
+				}
+
 				toolDuration := time.Duration(0)
 				if a.trajRun != nil {
 					toolDuration = a.now().Sub(toolStarted)
@@ -948,6 +972,9 @@ func (a *Agent) RunWithImages(ctx context.Context, prompt string, images []types
 		// Step boundary — signal the TUI to prepare a new message for the next step
 		if callbacks != nil && callbacks.OnStepDone != nil {
 			callbacks.OnStepDone()
+		}
+		if callbacks != nil && callbacks.OnRunEvent != nil {
+			callbacks.OnRunEvent(types.RunEvent{Type: types.RunEventStepDone, Step: step})
 		}
 		step++
 	}
