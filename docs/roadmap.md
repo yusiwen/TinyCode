@@ -866,8 +866,8 @@ pinned to the tree of the day each was filed.
 
 - **Filed**: [#385](https://github.com/yusiwen/TinyCode/issues/385) — 2026-11-30, not started. The design
   — exposure, the token, the permission policy for a caller with no terminal, the HTTP surface and the
-  event contract — is recorded in [service-mode.md](service-mode.md); S1 starts once the owner confirms
-  its §9 decisions.
+  event contract — is recorded in [service-mode.md](service-mode.md). Its §9 decisions were confirmed on
+  2026-12-03 and §10 records the seams v1 leaves so a later widening is additive; S1 is the first slice.
 - **Gap**: no HTTP or SSE API, so an IDE, a web front-end or another orchestrator cannot drive it.
 - **Evidence**: the entry points are the TUI, a one-shot prompt (`main.go`) and the internal
   `__sandbox-exec` launcher subcommand; there is no `serve` command and no `http.ListenAndServe` in

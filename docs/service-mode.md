@@ -1,10 +1,11 @@
 # A local service mode: exposure, permissions and the event contract
 
 **Proposed 2026-11-30** on issue [#385](https://github.com/yusiwen/TinyCode/issues/385), for roadmap
-entry E2 ([roadmap.md](roadmap.md)). This is the design, not the change: implementation starts with S1
-once the decisions in §9 are confirmed. E1 (TinyCode as an MCP server) is deliberately out of scope, and
-H4's S4 (a session directory more than one machine can use) depends on this entry without being part of
-it.
+entry E2 ([roadmap.md](roadmap.md)); the eight decisions in §9 were confirmed on 2026-12-03. This is the
+design, not the change: implementation starts with S1. E1 (TinyCode as an MCP server) is deliberately
+out of scope, and H4's S4 (a session directory more than one machine can use) depends on this entry
+without being part of it. §10 records the seams v1 has to leave, so that a later widening is an
+addition rather than a rewrite.
 
 ## The verdict
 
@@ -67,10 +68,10 @@ All paths are `/v1`; JSON in and out; an unknown path is 404, a wrong method 405
 | Method and path | Body | Success | Refusals |
 | :--- | :--- | :--- | :--- |
 | `GET /v1/health` | — | 200 `{"ok":true,"version":"…"}` | 401 |
-| `POST /v1/runs` | `{"session_id"?, "prompt", "mode"?, "project_root"?}` | 201 `{"run_id","session_id"}` | 400 empty prompt, 401, 409 a run is active, 415 |
+| `POST /v1/runs` | `{"session_id"?, "prompt", "mode"?, "project_root"?, "parts"?}` | 201 `{"run_id","session_id"}` | 400 empty prompt, 401, 409 a run is active, 415 a non-text part |
 | `GET /v1/runs/{id}/events` | — | 200 `text/event-stream` | 401, 404 |
 | `POST /v1/runs/{id}/cancel` | — | 202 `{"cancelled":true}` | 401, 404, 409 already finished |
-| `GET /v1/sessions` | — | 200 `[{id,title,message_count,parent_session,fork_at,updated_at}]` | 401 |
+| `GET /v1/sessions` | — | 200 `{"sessions":[{id,title,message_count,parent_session,fork_at,updated_at}],"next":null}` | 401 |
 | `GET /v1/sessions/{id}` | — | 200 `{"summary":{…},"messages":[…]}` | 401, 404 |
 
 A run without `session_id` creates one named `API-<YYYYMMDD-HHMMSS>-<4 hex>` in the configured session
@@ -80,6 +81,9 @@ model history are rebuilt from the file, and the run appends to it.
 
 The session endpoints return JSON, not the tree text: `--list-sessions` is a rendering, and a client
 that wants the forest can rebuild it from `parent_session`, which is the authoritative link (H3).
+The list is wrapped in `{"sessions":…,"next":null}` and the run body reserves `parts` (§10), so
+pagination and image prompts add fields instead of changing the shape of a request or a response a v1
+client already sends.
 
 ## 5. The event contract
 
@@ -107,10 +111,14 @@ data: {"v":1,"run_id":"run-3f2a9c11","seq":7,"ts":"2026-11-30T10:00:00Z","type":
   a quiet run. `run.end` is always the last event, and its `stop_reason` is one of E4's
   (`final`, `budget`, `blocked`, `step_limit`, `cancelled`, `error`) — one vocabulary for a run,
   whether it is read from the stream or from the trajectory.
+- The envelope is versioned (`"v":1`): a field may be added, never repurposed, and a client must ignore
+  fields it does not know. That rule is what lets every seam in §10 stay additive.
 - A comment line `: ping` every 15 s keeps an idle stream alive through a buffering proxy.
-- **No replay.** `Last-Event-ID` is ignored; a client that reconnects sees only events emitted after it
-  reconnected, and a run that finished while nobody was listening is read from its session file. Event
-  replay needs a durable per-run event log, which is a different entry.
+- **No replay.** A client that reconnects sees only events emitted after it reconnected, and a run that
+  finished while nobody was listening is read from its session file. `Last-Event-ID` is parsed and
+  ignored rather than rejected — the request is reserved, so a replaying server later accepts exactly
+  what a v1 client sends (§10). Event replay needs a durable per-run event log, which is a different
+  entry.
 - Argument and result *content* is not on the wire in v1, only identity and outcome: the transcript is
   in the session file, and streaming file contents into an event log would make the stream a second
   record to keep consistent.
@@ -121,8 +129,9 @@ result, cancellation the `notifications/cancelled` handler. No MCP shape is impl
 ## 6. Concurrency and lifecycle
 
 - One active run per session, and one globally in v1 (a local, single-user service; a second
-  concurrent run buys nothing and doubles the provider spend nobody is watching). A conflicting submit
-  is 409 with `{"active_run":"run-…"}`.
+  concurrent run buys nothing and doubles the provider spend nobody is watching). The limit is a gate
+  over a registry keyed by `run_id`, not a `*Run` field on the server (§10), so raising it is a policy
+  change. A conflicting submit is 409 with `{"active_run":"run-…"}`.
 - The stream is the run's lifeline: closing it cancels the run. Work nobody can observe is worse than
   work that stops, and a finished run is still readable from its session file. (The rejected
   alternative — a run outliving its stream — needs a durable event log to be useful, and that is
@@ -136,23 +145,27 @@ result, cancellation the `notifications/cancelled` handler. No MCP shape is impl
 
 Not E1: no MCP server, no server-initiated sampling or elicitation. Not remote: anything that is not
 loopback is refused by name until S4. Not multi-user, no TLS, no event replay, no WebSocket, no browser
-UI, no image prompts in v1 (a base64 body is a later slice, not a wire-format change to the envelope).
+UI, no image prompts in v1 (the run body reserves `parts` for them, so an image is a later slice and not
+a new body shape — §10).
 
 ## 8. Slices
 
 - **S1 — the seam.** A headless run session: create or resume, submit, emit the callbacks of §5,
   cancel, persist the session and the trajectory at the end. No transport. In-process tests with a
-  scripted provider.
+  scripted provider. The seams of §10 that live below the transport are part of this slice: the run
+  registry with its admission gate, and the `PermissionPolicy` the run asks.
 - **S2 — `serve`, SSE and the token.** `tinycode serve --port …`, the endpoints of §4 (health, runs,
   events, cancel), the token file, the loopback refusal, and the 401/403/404/405/409/415 paths. Tests
-  against a real listener; one end-to-end run through the provider stub.
+  against a real listener; one end-to-end run through the provider stub. The shapes §10 settles land
+  here: `parts` reserved and rejected for non-text, the wrapped session list, the error body, the
+  ignored `Last-Event-ID`, and the `Authenticator` that yields a `Caller`.
 - **S3 — sessions and documentation.** The two session endpoints, the usage section of this page,
   README and CODEBASE.
 - **S4 — remote, deferred by name.** The conditions for leaving loopback: TLS, per-client tokens, an
   audit log, and an answer for tool permissions when the caller is not the person at the machine.
   Recorded here so a later `--listen` is a decision, not a config flag.
 
-## 9. Decisions waiting on confirmation
+## 9. Decisions (v1 defaults, confirmed 2026-12-03)
 
 | # | Decision | Alternative rejected |
 | :--- | :--- | :--- |
@@ -165,7 +178,60 @@ UI, no image prompts in v1 (a base64 body is a later slice, not a wire-format ch
 | 7 | No event replay in v1 | A durable per-run event log now |
 | 8 | Text prompts only in v1 | Images (base64) on the run body |
 
-## 10. Failure modes the tests must cover
+Each row is the v1 default; §10 is the seam it sits on, so a later row can change without moving the
+wire or the call sites.
+
+## 10. Room to grow: the seams v1 must leave
+
+v1 is the small set of §9, but every one of them has to be a *setting on a seam* rather than a
+hard-coded behaviour: the later change must be an addition to both the wire and the code. The rule for
+each seam is the same — **v1 already carries the identifier or the interface the v2 change needs**.
+
+- **Exposure (decision 1).** One `resolveListen(addr)` answers with the addresses to bind or the reason
+  not to; v1's policy is loopback-only and the refusal names S4. The `Origin` check is an allowlist
+  that is empty in v1, so a browser surface later adds entries instead of replacing the check. A second
+  instance passes `--token-file` rather than sharing `serve.token`, so no locking and no path
+  derivation is invented later.
+- **Authentication (decision 2).** An `Authenticator` returns a `Caller` for a request; the v1
+  implementation compares one static token in constant time and returns the single local caller.
+  Handlers read the `Caller` from the request context and never the `Authorization` header, so
+  per-client tokens, scopes and an audit log are a second implementation plus a field — not a pass over
+  every handler. The scheme stays `Bearer`.
+- **Permissions (decisions 3 and 4).** The run asks a `PermissionPolicy`, the same seam the TUI's
+  dialog sits on, and v1's implementation never asks: it denies, reports and continues. `tool.result`
+  carries `status` (`ok`/`error`/`denied`) plus a stable `reason_code`, so an approval queue adds a
+  `pending` status and a resolution endpoint without touching the existing fields. Grants are read
+  through a store whose v1 implementation is empty; a service-scoped store is a second implementation,
+  not a change to the run request.
+- **Concurrency (decision 5).** The server holds a registry keyed by `run_id` behind an admission gate
+  whose v1 limit is one run globally and one per session — not a `*Run` field and not a mutex around
+  the handler. Raising the limit, or queueing instead of refusing, is then a gate policy, and every
+  endpoint already addresses a run by `run_id`.
+- **Lifetime (decision 6).** The run owns its lifecycle; the HTTP handler is a subscriber, and the
+  disconnect cancels because one call in the handler's teardown says so. Removing that call is the
+  whole change on this axis, and it needs the durable log of decision 7, not a different run object.
+- **Events (decision 7).** `seq`/`id` are already monotonic per run and independent of wall-clock, and
+  `Last-Event-ID` is parsed and ignored rather than rejected, so a replaying server accepts the same
+  requests a v1 client sends. The run emits through a subscriber interface, so a journal is a second
+  subscriber plus a reader, not a second emitter.
+- **Prompts (decision 8).** The run body keeps `prompt` as the text shorthand and reserves
+  `parts: [{"type":"text","text":…}]`; a non-text part is 415 with a code in v1. An image is a new part
+  type, never a new body shape.
+
+Two shapes would otherwise have to break, so they are settled now:
+
+- `GET /v1/sessions` returns `{"sessions":[…],"next":null}`, not a bare array: pagination adds a cursor
+  instead of turning an array into an object.
+- Every refusal returns `{"error":{"code":"…","message":"…"}}` with a documented code set, and the
+  run-ending vocabulary stays `stop_reason`. The code is for programs and the message for people;
+  neither is prose a client has to parse.
+
+What v1 deliberately does **not** promise: that a run survives a server restart, that an event stream
+is complete, that a token can be revoked without a restart, or that the service is reachable from
+another machine. Those are S4's subjects, and promising them now is the rewrite this section exists to
+avoid.
+
+## 11. Failure modes the tests must cover
 
 - Token file unreadable or unwritable → the server refuses to start (never starts open).
 - No token, wrong token, `Origin` header → 401/403, and no run, session or file created.
@@ -174,3 +240,5 @@ UI, no image prompts in v1 (a base64 body is a later slice, not a wire-format ch
 - Disconnecting the event stream cancels the run; the session file still holds the transcript.
 - An out-of-root write from a service run → `tool.result{status:"denied"}` and the file absent.
 - A run that ends in `error` or `budget` carries that `stop_reason` in `run.end` and in the trajectory.
+- A body with a non-text `parts` element → 415, and no run or session is created.
+- A request carrying `Last-Event-ID` → served normally, the header ignored (reserved for §10).
