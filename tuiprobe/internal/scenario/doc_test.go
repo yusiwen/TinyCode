@@ -115,10 +115,14 @@ func documentedVerbs(doc string) map[string]bool {
 // backtickedStep matches a verb written as code in prose.
 var backtickedStep = regexp.MustCompile("`([a-z-]+)`")
 
-// TestConsumerDocsNameTheSteps keeps the two lists a *consumer* reads in step with the
-// vocabulary: the workspace guide an agent loads, and the verification document.
+// TestConsumerDocsNameTheSteps keeps the list a *consumer* reads in step with the
+// vocabulary: the verification document.
 //
-// Both are prose, and both had drifted the same way as the CLI help: twelve verbs were
+// It used to check two documents, the workspace guide an agent loads and this one. The
+// guide now points here instead of restating the sentence (#403), so holding a claim
+// against it would demand a second copy — exactly what moved it out.
+//
+// The list is prose, and it had drifted the same way as the CLI help: twelve verbs were
 // named and `shot` was never one of them (issue #145), and `mark` joined the vocabulary
 // later (issue #126). A reader there cannot know a step exists if the sentence that
 // enumerates them does not name it.
@@ -127,7 +131,7 @@ func TestConsumerDocsNameTheSteps(t *testing.T) {
 	for _, v := range Verbs() {
 		authority[v] = true
 	}
-	for _, path := range []string{"../../../AGENTS.md", "../../../docs/tui-verification.md"} {
+	for _, path := range []string{"../../../docs/tui-verification.md"} {
 		body, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatalf("read %s: %v", path, err)
