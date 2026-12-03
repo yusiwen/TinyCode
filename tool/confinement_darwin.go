@@ -167,10 +167,13 @@ func probeSeatbelt(binary string) bool {
 
 // seatbeltProbe is probeSeatbelt with the reason it failed, which is the half a
 // test needs: "present but refused" and "present but broken" are different states
-// and only the first is a skip (issue #280).
+// and only the first is a skip (issues #280, #404).
 //
 // The reason carries the applier's own stderr, so a reader can tell a nested
 // sandbox ("Operation not permitted") from a host whose seatbelt is broken.
+// Refusal has two shapes — the spawn is denied, or the spawn succeeds and
+// applying the profile is denied — and spawnFailed only separates the first from
+// "ran and failed", which is why the caller classifies on the reason as well.
 func seatbeltProbe(binary string) (ok bool, spawnFailed bool, reason string) {
 	out, err := exec.Command(binary, "-p", seatbeltAllowAll, "/usr/bin/true").CombinedOutput()
 	if err == nil {
