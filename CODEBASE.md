@@ -9,7 +9,7 @@
 | `main.go` | Cobra CLI entry, wires all packages together |
 | `agent/` | ReAct loop, LLM providers, context compression, agent registry, permissions |
 | `config/` | JSON config loading (defaults → user global → project local → env/CLI) |
-| `docs/` | Reference documents — `tui-verification.md` covers TUI verification |
+| `docs/` | Reference pages, indexed by [docs/README.md](docs/README.md) — `tui-verification.md` covers TUI verification |
 | `internal/notify/` | Completion announcements (roadmap D5): OSC 9 + OSC 777 by default, the platform notifier (osascript/notify-send) when asked, one duration gate, and no sound or Windows path |
 | `internal/netsafe/` | Shared SSRF policy: blocked-IP table, resolve-once + pinned-IP HTTP client, redirect re-validation, validated raw dialing (`DialValidatedContext`), optional loopback allowance |
 | `internal/browserproxy/` | Loopback filtering HTTP proxy for Chromium: validates and pins every hostname the browser contacts (CONNECT tunnels and plain HTTP) |
@@ -725,7 +725,7 @@ Not product code, and deliberately small: it answers whether an evaluation signa
 - **`driver.go`**: `State` (idle, running, compressing, dialog, input) and `Decide(g, armed, state) Decision` — pure, advisory, and the reason it returns is what makes a silent driver debuggable. `Service.StartRound` is the authority and re-checks under the same lock that claims the round
 - **`prompt.go`**: `RoundPrompt(g, round)` — the `<goal_round>` block: the JSON-quoted objective, `Round: n/N`, the workspace-and-tool-results authority rule, the evidence rule for completion, and the goal tool's authority in the model's own terms
 - The service never touches the filesystem: the TUI is the single writer, at its own safe points
-- The user's page is [goals.md](goals.md): the commands, the authority table, every way a goal stops, what survives a restart, and the cost
+- The user's page is [docs/goals.md](docs/goals.md): the commands, the authority table, every way a goal stops, what survives a restart, and the cost
 
 ---
 
@@ -854,7 +854,7 @@ Not product code, and deliberately small: it answers whether an evaluation signa
 Design reference and usage: [docs/tui-verification.md](docs/tui-verification.md); the
 mechanism lives in the nested `tuiprobe` module, pinned in `go.mod`. The recipe for
 adding a scenario — frame, black-box scenario file, or tool release — is in
-[AGENTS.md](AGENTS.md).
+[docs/tui-verification.md](docs/tui-verification.md).
 - `scenarios_test.go` — eleven `frame*` functions and **one** scenario table (`name`,
   golden sizes, shot specs, builder) that drives frames, the ANSI frame, determinism,
   geometry, images and the live-stream rendering. The builders leave `sessionStart` at
@@ -983,7 +983,7 @@ The runner's steps are `open`, `send`, `wait`, `mark`, `stable`, `sleep`, `golde
 ### Harness rules (tests that drive an external process)
 
 The rules an agent or reviewer needs before touching a test that drives an external process — a PNG
-render, a PTY session, the real binary. `AGENTS.md` carries the short form, this is the design record
+render, a PTY session, the real binary. `AGENTS.md` states the rule in one line; this is the design record
 they were derived from (the 5-minute `tui-visual` hang on `master`, run `36731349829`); the machinery
 they constrain now lives in the `tuiprobe` module, whose own references are
 [tuiprobe/README.md](tuiprobe/README.md) and [tuiprobe/docs/parity.md](tuiprobe/docs/parity.md), with

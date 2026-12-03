@@ -13,8 +13,10 @@ import (
 
 // TestTheDocumentedCountsMatchTheTree is the gate issue #241 asks for: the two
 // numbers the repository states about itself — the scenario-suite size in
-// AGENTS.md and the test-function total in README.md and CODEBASE.md — are
-// recomputed from the tree and compared with the text.
+// docs/tui-verification.md and the test-function total in README.md and
+// CODEBASE.md — are recomputed from the tree and compared with the text. The
+// scenario count lives in the reference page rather than in AGENTS.md, which
+// keeps only a pointer there.
 //
 // The counting rules are the documented commands' rules on purpose: "a file whose
 // name ends in _test.go, outside the nested tuiprobe module, with a line that
@@ -42,7 +44,7 @@ func TestTheDocumentedCountsMatchTheTree(t *testing.T) {
 		t.Fatalf("the counters found nothing (scenarios=%d tests=%d); the gate would pass vacuously", scenarios, tests)
 	}
 
-	assertDocumented(t, "AGENTS.md", `There are (\d+) files today`, scenarios, "scenario files")
+	assertDocumented(t, filepath.Join("docs", "tui-verification.md"), `There are (\d+) files today`, scenarios, "scenario files")
 	for _, doc := range []string{"README.md", "CODEBASE.md"} {
 		assertDocumented(t, doc, `(\d+) test functions`, tests, "test functions")
 	}
@@ -136,6 +138,9 @@ func countTestFunctions(root string) (int, error) {
 // matches true statements about subsets ("the 4 LSP tools", "3 tools"), and a gate
 // that fails on a correct sentence gets switched off. Each entry is a claim that the
 // number is the whole registry, and a claim that stops matching is drift too.
+//
+// AGENTS.md is deliberately absent: it points at CODEBASE.md and README.md instead of
+// restating the number, so there is no claim there to hold.
 var toolCountClaims = []struct {
 	Path    string
 	What    string
@@ -147,8 +152,6 @@ var toolCountClaims = []struct {
 	{"CODEBASE.md", "the summary line", `(\d+) built-in tools \+ MCP`},
 	{"CODEBASE.md", "the package map", `\| (\d+) tool implementations`},
 	{"CODEBASE.md", "the registry introduction", `registers the (\d+) tools below`},
-	{"AGENTS.md", "the project structure", `(\d+) tool definitions`},
-	{"AGENTS.md", "the tools section", `(\d+) built-in tools across categories`},
 }
 
 // TestTheDocumentedToolCountMatchesTheRegistry is the third count this repository
