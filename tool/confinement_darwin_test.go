@@ -3,6 +3,7 @@
 package tool
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -203,27 +204,84 @@ func TestProbeSeatbeltIsASmokeRun(t *testing.T) {
 	if err != nil {
 		t.Skipf("no %s on this host: %v", sandboxExecPath, err)
 	}
-	ok, spawnFailed, reason := seatbeltProbe(binary)
+	ok, _, reason := seatbeltProbe(binary)
 	if ok {
+		// The capability is real here, so the classification the sandboxed run
+		// takes (issue #404) can be constructed and asserted.
+		nestedRefusalIsASkip(t, binary)
 		return
 	}
 	// "Present but refused by the process's own sandbox" is a skip, not a
-	// failure: the DSH agent's workspace-write policy forbids spawning a nested
-	// sandbox, and a test that fails there says nothing about the applier
-	// (issue #280). The skip prints the applier's stderr so the distinction from
-	// "broken host capability" is visible.
-	if nestedSandboxRefusal(spawnFailed, reason) {
-		t.Skipf("%s is present but this process may not apply a nested profile: %s", binary, reason)
+	// failure: the DSH agent's workspace-write policy does not permit applying a
+	// nested profile, and a test that fails there says nothing about the applier
+	// (issues #280, #404). The skip prints the applier's stderr so the
+	// distinction from "broken host capability" is visible.
+	if nestedSandboxRefusal(reason) {
+		t.Skipf("%s is present but this process may not apply a profile: %s", binary, reason)
 	}
 	t.Fatalf("%s is present but the probe says it cannot apply a profile: %s", binary, reason)
 }
 
 // nestedSandboxRefusal reports whether a failed probe was refused by the sandbox
-// the test runs in, rather than by a broken applier. The applier must not even
-// have started: a sandbox-exec that ran and refused its target is a host problem
-// the test should still catch.
-func nestedSandboxRefusal(spawnFailed bool, reason string) bool {
-	return spawnFailed && strings.Contains(strings.ToLower(reason), "operation not permitted")
+// this process runs in, rather than by a broken applier.
+//
+// The signature is "operation not permitted" from the applier itself, and it
+// arrives in two shapes. The spawn can be refused — the outer profile denies
+// executing /usr/bin/sandbox-exec — which #280 recorded. Or the spawn succeeds
+// and *applying* the profile is refused, which is #404: the outer profile does
+// not permit sandbox-apply. The second shape is reproducible without the DSH
+// policy, by giving the inner applier a restrictive outer profile:
+//
+//	sandbox-exec -p '(version 1)(deny default)(allow process-exec*)(allow process-fork)(allow file-read*)(allow mach-lookup)' \
+//	  /usr/bin/sandbox-exec -p '(version 1)(allow default)' /usr/bin/true
+//	# exit 71, "sandbox-exec: sandbox_apply: Operation not permitted"
+//
+// So the spawnFailed bit cannot decide the question on its own. What keeps the
+// test honest is the pair of negative controls above: a binary that runs and
+// exits non-zero is still reported as a broken applier, and a missing one as
+// unspawnable. A broken applier that fails a valid allow-all profile for any
+// other reason — a crash, a loader error, a target that refuses to run — carries
+// a different reason and still fails the test.
+func nestedSandboxRefusal(reason string) bool {
+	return strings.Contains(strings.ToLower(reason), "operation not permitted")
+}
+
+// nestedRefusalIsASkip constructs the refusal a confined process sees and
+// asserts the test reads it as "this process may not apply a profile" rather
+// than as a broken applier (issue #404).
+//
+// The outer profile denies everything by default and allows only what the inner
+// applier needs to start, so the inner one reaches sandbox-apply and is refused
+// there. An allow-all outer profile would not do: macOS permits the nested apply
+// in that case, and the refusal cannot be produced.
+func nestedRefusalIsASkip(t *testing.T, binary string) {
+	t.Helper()
+	const outer = "(version 1)(deny default)(allow process-exec*)(allow process-fork)(allow file-read*)(allow mach-lookup)"
+	out, err := exec.Command(binary, "-p", outer, binary, "-p", seatbeltAllowAll, "/usr/bin/true").CombinedOutput()
+	text := strings.TrimSpace(string(out))
+	if err == nil {
+		t.Skipf("this host permits a nested profile, so the refusal cannot be constructed (output: %q)", text)
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("the outer applier could not spawn, so this host cannot construct the case: %v", err)
+	}
+	reason := err.Error()
+	if text != "" {
+		reason = fmt.Sprintf("%v: %s", err, text)
+	}
+	// Only the confinement signature is the case this fixture can judge; another
+	// host may refuse the nested applier differently, and then there is nothing
+	// to classify.
+	if !strings.Contains(strings.ToLower(reason), "operation not permitted") {
+		t.Skipf("this host's nested refusal is not the confinement signature: %s", reason)
+	}
+	if !nestedSandboxRefusal(reason) {
+		t.Fatalf("a refusal carrying the confinement signature was classified as a broken applier: %s", reason)
+	}
+	if !strings.Contains(strings.ToLower(text), "sandbox_apply") {
+		t.Skipf("this host refuses the nested applier before it applies a profile, so the apply-time case cannot be constructed: %s", reason)
+	}
 }
 
 // TestSeatbeltChildHelper is not a test: it is the child half of
@@ -451,24 +509,26 @@ printf x > /dev/null && printf ok`,
 	}
 }
 
-// TestNestedSandboxRefusalClassifies is the decision #280 turns on: a refusal by
-// the current sandbox is a skip, a broken applier is a failure, and the two are
-// told apart by what the applier printed.
+// TestNestedSandboxRefusalClassifies is the decision #280 and #404 turn on: a
+// refusal by the current sandbox is a skip, a broken applier is a failure, and
+// what separates them is the applier's own "operation not permitted" rather than
+// whether the spawn succeeded. #404 showed that the apply-time refusal — spawn
+// fine, sandbox_apply refused — is the confined case, not a broken applier; the
+// reproduction is in nestedSandboxRefusal's comment.
 func TestNestedSandboxRefusalClassifies(t *testing.T) {
 	cases := []struct {
-		spawnFailed bool
-		reason      string
-		nested      bool
+		reason string
+		nested bool
 	}{
-		{true, "fork/exec /usr/bin/sandbox-exec: operation not permitted", true},
-		{false, "exit status 71: sandbox-exec: sandbox_apply: Operation not permitted", false},
-		{true, "exec: \"/usr/bin/sandbox-exec\": no such file or directory", false},
-		{false, "exit status 1: exec: /bin/false: exit status 1", false},
-		{false, "exit status 71: sandbox-exec: invalid profile", false},
+		{"fork/exec /usr/bin/sandbox-exec: operation not permitted", true},
+		{"exit status 71: sandbox-exec: sandbox_apply: Operation not permitted", true},
+		{"exec: \"/usr/bin/sandbox-exec\": no such file or directory", false},
+		{"exit status 1: exec: /bin/false: exit status 1", false},
+		{"exit status 65: sandbox-exec: syntax error: expecting ')'", false},
 	}
 	for _, tc := range cases {
-		if got := nestedSandboxRefusal(tc.spawnFailed, tc.reason); got != tc.nested {
-			t.Errorf("nestedSandboxRefusal(%v, %q) = %v, want %v", tc.spawnFailed, tc.reason, got, tc.nested)
+		if got := nestedSandboxRefusal(tc.reason); got != tc.nested {
+			t.Errorf("nestedSandboxRefusal(%q) = %v, want %v", tc.reason, got, tc.nested)
 		}
 	}
 }
