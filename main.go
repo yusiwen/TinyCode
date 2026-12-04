@@ -471,6 +471,9 @@ func newRootCmd() *cobra.Command {
 	rootCmd.Flags().StringArrayVar(&imagePaths, "image", nil, "Attach an image to the prompt (png, jpeg, gif or webp; repeatable)")
 
 	rootCmd.AddCommand(newServeCmd())
+	// A subcommand must not turn every other first argument into an unknown
+	// command: `tinycode "refactor the parser"` is still a one-shot prompt.
+	rootCmd.Args = cobra.ArbitraryArgs
 
 	return rootCmd
 }

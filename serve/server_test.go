@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -547,12 +548,17 @@ func TestTokenFileRoundTrip(t *testing.T) {
 	if err := WriteToken(path, token); err != nil {
 		t.Fatalf("WriteToken: %v", err)
 	}
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatalf("stat token: %v", err)
-	}
-	if perm := info.Mode().Perm(); perm != 0o600 {
-		t.Fatalf("token mode = %o, want 600", perm)
+	if runtime.GOOS != "windows" {
+		// Windows has no POSIX mode bits: chmod maps to the read-only attribute,
+		// and access is decided by the directory's ACL. The design's 0600 is a
+		// POSIX statement, so it is asserted where it means something.
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatalf("stat token: %v", err)
+		}
+		if perm := info.Mode().Perm(); perm != 0o600 {
+			t.Fatalf("token mode = %o, want 600", perm)
+		}
 	}
 	read, err := ReadToken(path)
 	if err != nil || read != token {
@@ -567,14 +573,14 @@ func TestTokenFileRoundTrip(t *testing.T) {
 		t.Fatal("an empty token file was accepted")
 	}
 
-	// A token that cannot be written refuses the start rather than running open.
-	readOnly := filepath.Join(dir, "readonly")
-	if err := os.Mkdir(readOnly, 0o500); err != nil {
-		t.Fatalf("mkdir: %v", err)
+	// A token that cannot be written refuses the start rather than running open:
+	// a file where the directory should be is the portable way to say that.
+	blocked := filepath.Join(dir, "blocked")
+	if err := os.WriteFile(blocked, []byte("not a directory"), 0o600); err != nil {
+		t.Fatalf("seed blocking file: %v", err)
 	}
-	defer os.Chmod(readOnly, 0o700)
-	if err := WriteToken(filepath.Join(readOnly, "serve.token"), token); err == nil && os.Geteuid() != 0 {
-		t.Fatal("a token in an unwritable directory was written")
+	if err := WriteToken(filepath.Join(blocked, "serve.token"), token); err == nil {
+		t.Fatal("a token in an uncreatable directory was written")
 	}
 }
 

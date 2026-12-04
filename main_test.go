@@ -1144,3 +1144,21 @@ func TestParseTwoIDs(t *testing.T) {
 		}
 	}
 }
+
+// TestAPlainArgumentIsStillAPrompt is the regression the failover scenario
+// caught: adding the `serve` subcommand made cobra read `tinycode "ask once"`
+// as an unknown command, so every one-shot run failed at startup. The root
+// command accepts arbitrary args, and a real subcommand still resolves.
+func TestAPlainArgumentIsStillAPrompt(t *testing.T) {
+	root := newRootCmd()
+	if err := root.ValidateArgs([]string{"refactor the parser"}); err != nil {
+		t.Fatalf("a plain argument was rejected as a command: %v", err)
+	}
+	found, _, err := root.Find([]string{"serve"})
+	if err != nil {
+		t.Fatalf("find serve: %v", err)
+	}
+	if found.Name() != "serve" {
+		t.Fatalf("Find(serve) resolved to %q", found.Name())
+	}
+}
