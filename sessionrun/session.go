@@ -46,6 +46,26 @@ type Observer struct {
 	Tool      func(event types.RunEvent)
 	Usage     func(usage types.Usage)
 	Cost      func(event types.CostEvent)
+	// Start is called once the session and the agent exist, before the first
+	// provider call, with what a client needs to label the run.
+	Start func(info RunInfo)
+}
+
+// RunInfo names a run that is starting: the session it belongs to, the boundary
+// it may write under, and the model that will answer.
+type RunInfo struct {
+	SessionID   string
+	Mode        string // "build" or "plan", the request's spelling
+	ProjectRoot string
+	Provider    string
+	Model       string
+}
+
+// Result is one finished run: the agent's answer, stop reason and steps, and the
+// session the run belongs to (created for this run, or resumed).
+type Result struct {
+	agent.RunResult
+	SessionID string
 }
 
 // callbacks renders the observer as the agent's stream callbacks. The result is
@@ -89,51 +109,86 @@ func New(store *session.Store, newAgent func() *agent.Agent) *Session {
 // transcript. A cancelled run reports cancelled and persists what the agent had
 // already recorded; the turn it was in the middle of is not in the transcript,
 // which is the TUI's behaviour too.
-func (s *Session) Run(ctx context.Context, req Request, obs Observer) (agent.RunResult, error) {
+func (s *Session) Run(ctx context.Context, req Request, obs Observer) (Result, error) {
 	if strings.TrimSpace(req.Prompt) == "" {
-		return agent.RunResult{}, fmt.Errorf("sessionrun: empty prompt")
+		return Result{}, fmt.Errorf("sessionrun: empty prompt")
 	}
 	policy, err := policyFor(req)
 	if err != nil {
-		return agent.RunResult{}, err
+		return Result{}, err
 	}
-	sess, resumed, err := s.loadOrCreate(req.SessionID)
+	sess, err := s.loadOrCreate(req.SessionID)
 	if err != nil {
-		return agent.RunResult{}, err
+		return Result{}, err
 	}
 
 	ag := s.newAgent()
 	if ag == nil {
-		return agent.RunResult{}, fmt.Errorf("sessionrun: the agent factory returned nil")
+		return Result{}, fmt.Errorf("sessionrun: the agent factory returned nil")
 	}
 	ag.SessionStore = sess
-	if resumed {
-		ag.History = agent.HistoryFromSession(sess.Messages)
-	}
+	// A new session starts from an empty context even when the agent object is
+	// reused; a resumed one from its transcript.
+	ag.History = agent.HistoryFromSession(sess.Messages)
 	ag.StreamCallbacks = obs.callbacks()
 
 	ctx = types.WithSandboxPolicy(ctx, policy)
+	if obs.Start != nil {
+		obs.Start(RunInfo{
+			SessionID:   sess.ID,
+			Mode:        requestMode(req.Mode),
+			ProjectRoot: policy.ProjectRoot,
+			Provider:    providerName(ag),
+			Model:       modelName(ag),
+		})
+	}
 	result, runErr := ag.RunWithOutcome(ctx, req.Prompt, nil)
 
 	// The agent flushes after every completed turn; this flush is what leaves a
 	// session on disk for a run that ended before one (a cancel, a provider
 	// error). A run error stays the reported one.
 	if err := sess.Flush(); err != nil && runErr == nil {
-		return result, fmt.Errorf("sessionrun: flush session: %w", err)
+		return Result{RunResult: result, SessionID: sess.ID}, fmt.Errorf("sessionrun: flush session: %w", err)
 	}
-	return result, runErr
+	return Result{RunResult: result, SessionID: sess.ID}, runErr
 }
 
-// loadOrCreate returns the session to run against and whether it was resumed.
-func (s *Session) loadOrCreate(id string) (*session.Session, bool, error) {
+// requestMode normalises the request's mode spelling for the start callback.
+func requestMode(mode string) string {
+	if mode == "" {
+		return "build"
+	}
+	return mode
+}
+
+// providerName is the route the agent answers through, for the run's label.
+func providerName(ag *agent.Agent) string {
+	if ag.Provider == nil {
+		return ""
+	}
+	return ag.Provider.Name()
+}
+
+// modelName is the model the agent will ask for, empty when it follows the
+// provider's default.
+func modelName(ag *agent.Agent) string {
+	if ag.Config == nil {
+		return ""
+	}
+	return ag.Config.Model
+}
+
+// loadOrCreate returns the session to run against: the file for a resume, a new
+// session named API-<stamp>-<4 hex> otherwise.
+func (s *Session) loadOrCreate(id string) (*session.Session, error) {
 	if id != "" {
 		sess, err := s.store.Load(id)
 		if err != nil {
-			return nil, false, fmt.Errorf("sessionrun: load session %q: %w", id, err)
+			return nil, fmt.Errorf("sessionrun: load session %q: %w", id, err)
 		}
-		return sess, true, nil
+		return sess, nil
 	}
-	return s.store.Create(s.newID()), false, nil
+	return s.store.Create(s.newID()), nil
 }
 
 // newID names a new session. The random suffix keeps two runs started in one

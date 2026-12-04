@@ -226,7 +226,7 @@ func TestRunCancelReportsCancelled(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	type outcome struct {
-		result agent.RunResult
+		result Result
 		err    error
 	}
 	done := make(chan outcome, 1)

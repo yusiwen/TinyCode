@@ -119,11 +119,13 @@ data: {"v":1,"run_id":"run-3f2a9c11","seq":7,"ts":"2026-11-30T10:00:00Z","type":
 - The envelope is versioned (`"v":1`): a field may be added, never repurposed, and a client must ignore
   fields it does not know. That rule is what lets every seam in §10 stay additive.
 - A comment line `: ping` every 15 s keeps an idle stream alive through a buffering proxy.
-- **No replay.** A client that reconnects sees only events emitted after it reconnected, and a run that
-  finished while nobody was listening is read from its session file. `Last-Event-ID` is parsed and
-  ignored rather than rejected — the request is reserved, so a replaying server later accepts exactly
-  what a v1 client sends (§10). Event replay needs a durable per-run event log, which is a different
-  entry.
+- **No replay.** A run's *first* stream starts at the beginning of its in-memory journal — that is what
+  makes `POST` → `GET` reliable even for a run that finished immediately — and a later stream of the
+  same run starts at the current end, so a client that reconnects sees only events emitted after it
+  reconnected. A run the server no longer holds (after a restart) is read from its session file. `Last-Event-ID`
+  is parsed and ignored rather than rejected — the request is reserved, so a replaying server later
+  accepts exactly what a v1 client sends (§10). Event replay needs a durable per-run event log, which is
+  a different entry.
 - Argument and result *content* is not on the wire in v1, only identity and outcome: the transcript is
   in the session file, and streaming file contents into an event log would make the stream a second
   record to keep consistent.
@@ -252,5 +254,6 @@ avoid.
 - A run that ends in `error` or `budget` carries that `stop_reason` in `run.end` and in the trajectory.
 - A second process flushing a loaded session → the named `session changed on disk` error, and the
   first process's transcript intact.
+- A second stream of one run starts at the current end, not at `seq` 1; the first starts at `seq` 1.
 - A body with a non-text `parts` element → 415, and no run or session is created.
 - A request carrying `Last-Event-ID` → served normally, the header ignored (reserved for §10).
