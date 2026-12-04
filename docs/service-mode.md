@@ -137,6 +137,11 @@ result, cancellation the `notifications/cancelled` handler. No MCP shape is impl
   concurrent run buys nothing and doubles the provider spend nobody is watching). The limit is a gate
   over a registry keyed by `run_id`, not a `*Run` field on the server (§10), so raising it is a policy
   change. A conflicting submit is 409 with `{"active_run":"run-…"}`.
+- One process writes a session at a time. A flush takes an exclusive lock on the session file, and a
+  session that was *loaded* refuses to replace a file another process wrote after it was read, with the
+  named `session changed on disk` error; the first writer's transcript stays. The rule is about the
+  file, not the run: it holds for the TUI and `serve` alike, because they share one session store
+  (issue #408).
 - The stream is the run's lifeline: closing it cancels the run. Work nobody can observe is worse than
   work that stops, and a finished run is still readable from its session file. (The rejected
   alternative — a run outliving its stream — needs a durable event log to be useful, and that is
@@ -245,5 +250,7 @@ avoid.
 - Disconnecting the event stream cancels the run; the session file still holds the transcript.
 - An out-of-root write from a service run → `tool.result{status:"denied"}` and the file absent.
 - A run that ends in `error` or `budget` carries that `stop_reason` in `run.end` and in the trajectory.
+- A second process flushing a loaded session → the named `session changed on disk` error, and the
+  first process's transcript intact.
 - A body with a non-text `parts` element → 415, and no run or session is created.
 - A request carrying `Last-Event-ID` → served normally, the header ignored (reserved for §10).

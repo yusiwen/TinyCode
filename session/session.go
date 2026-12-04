@@ -1,7 +1,9 @@
 package session
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,6 +18,11 @@ import (
 	"github.com/yusiwen/tinycode/tlog"
 	"github.com/yusiwen/tinycode/types"
 )
+
+// ErrSessionChanged means the file changed under this process: another process
+// wrote or removed it after this session read it. Flush refuses rather than
+// replace the other writer's transcript (issue #408).
+var ErrSessionChanged = errors.New("session changed on disk")
 
 // Session stores conversation history.
 type Session struct {
@@ -74,6 +81,13 @@ type Session struct {
 	Goal *goal.Goal `json:"goal,omitempty"`
 
 	dir string
+
+	// fileDigest is the content this session last read or wrote. A flush
+	// compares it with the file under the lock, so a resumed session refuses to
+	// overwrite a write it never saw (issue #408). fileKnown is false for a
+	// session that has not been on disk yet, whose first flush writes it.
+	fileDigest [sha256.Size]byte
+	fileKnown  bool
 }
 
 // New creates a new session.
@@ -130,11 +144,62 @@ func (s *Session) Flush() error {
 	if err != nil {
 		return err
 	}
+
+	// One writer at a time per file, and a loaded session refuses to replace a
+	// file another process wrote after it was read: a service and a TUI on one
+	// id get a named error instead of a silent last-writer-wins (issue #408).
+	unlock, err := lockSessionFile(path)
+	if err != nil {
+		return fmt.Errorf("session %s: %w", s.ID, err)
+	}
+	defer unlock()
+	if err := s.checkFileUnchanged(path); err != nil {
+		return err
+	}
+
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic(path, data)
+	if err := writeFileAtomic(path, data); err != nil {
+		return err
+	}
+	s.fileDigest = sha256.Sum256(data)
+	s.fileKnown = true
+	return nil
+}
+
+// resetFileBase forgets the file this session was read from. It is for the
+// operations that move the file (a rename changes the path), where the old
+// digest describes nothing the new path could conflict with.
+func (s *Session) resetFileBase() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.fileKnown = false
+	s.fileDigest = [sha256.Size]byte{}
+}
+
+// checkFileUnchanged refuses a flush that would overwrite a file another
+// process wrote after this session read it. A session created in memory has no
+// base, so its first flush writes: that is how a new id is minted, and a
+// pre-existing file under a freshly created id is the legacy scratch-session
+// case, not a resume.
+func (s *Session) checkFileUnchanged(path string) error {
+	current, err := os.ReadFile(path)
+	switch {
+	case err == nil:
+		if s.fileKnown && sha256.Sum256(current) != s.fileDigest {
+			return fmt.Errorf("session %s: %w (another process wrote it after this one read it)", s.ID, ErrSessionChanged)
+		}
+		return nil
+	case os.IsNotExist(err):
+		if s.fileKnown {
+			return fmt.Errorf("session %s: %w (it was deleted after this process read it)", s.ID, ErrSessionChanged)
+		}
+		return nil
+	default:
+		return fmt.Errorf("read session %s: %w", s.ID, err)
+	}
 }
 
 // writeFileAtomic writes data to path via a temp file in the same directory,
@@ -229,10 +294,14 @@ func Load(id, dir string) (*Session, error) {
 		if recovered, ok := withoutObservations(data, id, dir); ok {
 			// A cache must never be able to make the transcript unreadable.
 			tlog.Warn("session", "observations_dropped", "session", id, "err", err.Error())
+			recovered.fileDigest = sha256.Sum256(data)
+			recovered.fileKnown = true
 			return recovered, nil
 		}
 		return nil, err
 	}
+	s.fileDigest = sha256.Sum256(data)
+	s.fileKnown = true
 	return s, nil
 }
 

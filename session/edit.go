@@ -42,6 +42,9 @@ func (st *Store) Rename(oldID, newID string) (*Session, int, error) {
 		return nil, 0, fmt.Errorf("load session %q: %w", oldID, err)
 	}
 	s.ID = newID
+	// The session now lives at another path, so the digest of the old file says
+	// nothing about the new one: the rename is not a foreign write.
+	s.resetFileBase()
 	// Flush rewrites the field from the live store, which is keyed by the new id
 	// and therefore empty. Carry the observations across explicitly, or a rename
 	// would silently disarm the guard for the session being renamed (issue #389).

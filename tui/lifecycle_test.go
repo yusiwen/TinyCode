@@ -389,7 +389,8 @@ func TestExitPersistsResumedSession(t *testing.T) {
 		t.Fatalf("read session dir: %v", err)
 	}
 	for _, e := range entries {
-		if e.Name() != id+".json" {
+		// The advisory lock sibling is not a session (issue #408).
+		if e.Name() != id+".json" && !strings.HasSuffix(e.Name(), ".lock") {
 			t.Errorf("unexpected extra session file %q (session was duplicated)", e.Name())
 		}
 	}
@@ -436,7 +437,8 @@ func TestCtrlCQuitPersistsResumedSession(t *testing.T) {
 		t.Fatalf("read session dir: %v", err)
 	}
 	for _, e := range entries {
-		if e.Name() != id+".json" {
+		// The advisory lock sibling is not a session (issue #408).
+		if e.Name() != id+".json" && !strings.HasSuffix(e.Name(), ".lock") {
 			t.Errorf("unexpected extra session file %q (session was duplicated)", e.Name())
 		}
 	}
