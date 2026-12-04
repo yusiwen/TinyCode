@@ -262,8 +262,8 @@ func (st *Store) Compare(aID, bID string) (*Comparison, error) {
 	for _, info := range infos {
 		byID[info.ID] = info
 	}
-	byID[aID] = a.info()
-	byID[bID] = b.info()
+	byID[aID] = a.Summary()
+	byID[bID] = b.Summary()
 
 	cmp := &Comparison{A: byID[aID], B: byID[bID]}
 

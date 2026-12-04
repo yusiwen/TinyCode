@@ -49,6 +49,27 @@ Custom **CellGrid** frame-buffer renders markdown directly in the terminal — n
 - Input history: Up/Down arrows to recall previous inputs, Esc to exit browse mode
 - Status bar shows `hist 3/5` during history browsing
 
+### Service Mode (HTTP/SSE)
+
+`tinycode serve` exposes the same agent over loopback for an IDE, a script or another orchestrator: a bearer
+token is written to a file whose path is printed (never the token), one run at a time, and a run's events
+stream as Server-Sent Events.
+
+```bash
+tinycode serve --port 7707            # prints http://127.0.0.1:7707 and the token path
+TOKEN=$(cat ~/.tinycode/serve.token)
+
+curl -s  -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7707/v1/health
+curl -s  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+         -d '{"prompt":"summarize the repository"}' http://127.0.0.1:7707/v1/runs
+curl -N  -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7707/v1/runs/<run-id>/events
+curl -s  -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7707/v1/sessions
+```
+
+Every `/v1` request needs the token, health included. `--listen` is loopback-only until the deferred remote
+slice; [docs/service-mode.md](docs/service-mode.md) is the contract (endpoints, events, failure modes), and its
+§12 is the walkthrough.
+
 ### TUI Features
 - **Incremental CellGrid Rendering** — msgDirty/msgRowCount tracking. View() skips unchanged messages, only re-renders from first dirty onward. CellGrid no longer Reset() every frame. Benchmark: ~2.3ms regardless of message count (10/50/100 tested). (ffbbf22)
 - **Reasoning folding**: click `[+]`/`[-]` markers to expand/collapse LLM reasoning blocks. Multi-step agent loop now creates **one assistant message per step**, each with its own `[-]` reasoning + `→ Calling tools:` list. (c5f854f)
@@ -115,7 +136,7 @@ Custom **CellGrid** frame-buffer renders markdown directly in the terminal — n
 - **GitHub Actions**: Two workflows — main.yml (build + lint + test on push/PR) and release.yml (cross-compile + GitHub Releases on tags v*)
 - **main.yml jobs**: `ci` (build, gofmt gate, vet, tests, `-race`, repeated run), `lsp` (real gopls), `browser` (real Chromium), `tui-visual` (frame PNGs + the built binary on a PTY), `cross` (linux/amd64, linux/arm64, darwin/arm64 build + vet) and `staticcheck`
 - **Makefile improvements**: test target preserves exit code with pass/fail message; releases target cross-compiles all platforms + .tar.gz archives
-- **1598 test functions + 10 fuzz targets** across the repository — the main module plus the evaluation corpora, with `tuiprobe/` a nested module the command below excludes — counted with `find . -name '*_test.go' -not -path './tuiprobe/*' -print0 | xargs -0 grep -h '^func Test' | wc -l` and `grep -rn '^func Fuzz' --include=*_test.go . | wc -l`; the command is part of the record, and `CODEBASE.md` → Testing lists every count with its measurement
+- **1600 test functions + 10 fuzz targets** across the repository — the main module plus the evaluation corpora, with `tuiprobe/` a nested module the command below excludes — counted with `find . -name '*_test.go' -not -path './tuiprobe/*' -print0 | xargs -0 grep -h '^func Test' | wc -l` and `grep -rn '^func Fuzz' --include=*_test.go . | wc -l`; the command is part of the record, and `CODEBASE.md` → Testing lists every count with its measurement
 - **Annotations**: the jobs carry one `ubuntu-latest` migration notice each, plus the `setup-chrome@v1` Node 20 warning on `browser` and `tui-visual`; the gate is no *new* annotations, not zero
 
 ### Running the checks locally
