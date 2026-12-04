@@ -14,19 +14,14 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/yusiwen/tinycode/agent"
 	"github.com/yusiwen/tinycode/config"
-	"github.com/yusiwen/tinycode/goal"
-	"github.com/yusiwen/tinycode/hook"
 	"github.com/yusiwen/tinycode/i18n"
-	"github.com/yusiwen/tinycode/internal/home"
-	"github.com/yusiwen/tinycode/internal/notify"
+	"github.com/yusiwen/tinycode/internal/compose"
 	"github.com/yusiwen/tinycode/lsp"
 	"github.com/yusiwen/tinycode/session"
-	"github.com/yusiwen/tinycode/skill"
 	"github.com/yusiwen/tinycode/tlog"
 	"github.com/yusiwen/tinycode/tool"
 	"github.com/yusiwen/tinycode/tui"
 	"github.com/yusiwen/tinycode/types"
-	"github.com/yusiwen/tinycode/verify"
 )
 
 // Build-time overrides (set via ldflags in Makefile)
@@ -105,7 +100,7 @@ func newRootCmd() *cobra.Command {
 			i18n.SetLanguage(i18n.Detect(configured, os.Getenv))
 
 			// Initialize logger
-			logDir := filepath.Join(expandPath(cfg.SessionDir), "..", "log")
+			logDir := filepath.Join(config.ExpandPath(cfg.SessionDir), "..", "log")
 			lvl := tlog.ParseLevel(cfg.LogLevel)
 			if envLevel := os.Getenv("LOG_LEVEL"); envLevel != "" {
 				lvl = tlog.ParseLevel(envLevel)
@@ -119,9 +114,9 @@ func newRootCmd() *cobra.Command {
 
 			// Expand $HOME in sessionDir
 			if sessionDir != "" {
-				cfg.SessionDir = expandPath(sessionDir)
+				cfg.SessionDir = config.ExpandPath(sessionDir)
 			} else {
-				cfg.SessionDir = expandPath(cfg.SessionDir)
+				cfg.SessionDir = config.ExpandPath(cfg.SessionDir)
 			}
 
 			// Build provider registry from config
@@ -152,327 +147,24 @@ func newRootCmd() *cobra.Command {
 				lsp.Init(tool.DefaultSandbox.ProjectRoot)
 			}
 
-			reg := agent.NewRegistry()
-			if err := applyAgentOverrides(reg, &cfg, provReg); err != nil {
-				return err
-			}
-			if cfg.DefaultMode != "" {
-				reg.Set(cfg.DefaultMode)
-			}
-
-			ag := agent.New(provReg.Current())
-			// A route pinned on an agent is resolved through the registry at call
-			// time, so a session-wide switch does not silently override the pin
-			// (roadmap A5).
-			ag.Resolver = provReg
-			aCfg := reg.Current()
-			ag.Config = aCfg
-			ag.ShowThinking = true
-
-			// Context window, compression threshold and truncation limits come
-			// from the config (defaults: 1M / 500K, see config.DefaultConfig).
-			// The fallbacks keep the agent usable if a config zeroes them.
-			ag.ContextLength = cfg.ContextLength
-			if ag.ContextLength <= 0 {
-				ag.ContextLength = 1000000
-			}
-			ag.CompressionThreshold = cfg.CompressionThreshold
-			if ag.CompressionThreshold <= 0 {
-				ag.CompressionThreshold = ag.ContextLength / 2
-			}
-			// Cumulative token budgets (0 = unlimited, the default).
-			ag.BudgetTokensPerRun, ag.BudgetTokensPerSession = cfg.TokenBudgets()
-			// Declared prices price a call whose route reported no charge. An
-			// empty table prices nothing, which the agent reports as an unknown
-			// cost rather than as zero. A malformed schedule is fatal here: see
-			// priceTable.
-			table, err := priceTable(&cfg)
+			// The agent and its tools are composed in one place, so a second front
+			// end — the service's `serve` — builds the agent this CLI does instead of
+			// a copy of this block (issue #412). What stays here is the caller's:
+			// informational commands return above, MCP connects below (a listing must
+			// not spawn servers), and the goal tool is the TUI's alone.
+			built, err := compose.New(compose.Settings{
+				Config:    &cfg,
+				Layers:    layers,
+				Providers: provReg,
+			})
 			if err != nil {
 				return err
 			}
-			ag.PriceTable = table
+			ag := built.Agent
+			reg := built.Registry
+			todoStore := built.Todos
+			goals := built.Goals
 
-			// Every run leaves a record, because a run that leaves nothing behind
-			// cannot be compared with another one. The directory is registered
-			// with the tool layer first, so a tool cannot write the evidence it
-			// is being measured by. capture is taken from the user's own config
-			// only when it names "full": see ResolveTrajectoryCapture.
-			spec := cfg.TrajectorySpec()
-			if spec.Enabled {
-				capture, ignored := layers.User.ResolveTrajectoryCapture(&cfg)
-				if ignored {
-					tlog.Warn("config", "project_local_capture_full_ignored",
-						"reason", "capture: full writes tool text to disk; only the user's own config may ask for it")
-				}
-				tool.SetTrajectoryRoot(spec.Dir)
-				ag.Trajectory = agent.NewTrajectory(spec.Dir, capture)
-				ag.TrajectoryMaxRuns = spec.MaxRuns
-				ag.TrajectoryMaxBytes = spec.MaxBytes
-			}
-			// Memory: recall reads a store at the top of every run, so the store
-			// is built once here. The local backend is the default, and its
-			// directory is registered with the tool layer before anything can
-			// recall from it — the same treatment the checkpoint and trajectory
-			// stores get, for the same reason: a fact the agent could rewrite is
-			// not one. A network backend is honoured only from the user's own
-			// config file (see UserLayer.ResolveMemory); a project-local request
-			// is dropped and says so, because it would send every prompt away.
-			memSpec, memEgressIgnored := layers.User.ResolveMemory(&cfg)
-			if memEgressIgnored {
-				tlog.Warn("config", "project_local_memory_egress_ignored",
-					"reason", "a network memory backend sends prompt text off the machine; only the user's own config may ask for it")
-			}
-			if memSpec.Enabled {
-				store, err := memoryStore(memSpec, tool.DefaultSandbox.ProjectRoot)
-				if err != nil {
-					// A store that cannot be opened is not a reason to refuse to
-					// start: memory is an aid, and the run works without it.
-					tlog.Warn("config", "memory unavailable", "error", err)
-				} else {
-					ag.Memory = store
-					ag.MemoryMode = agent.MemoryModeAuto
-					ag.MemoryRecallLimit = memSpec.RecallLimit
-					if memSpec.Backend == config.MemoryBackendLocal {
-						tool.SetMemoryRoot(memSpec.Dir)
-					}
-				}
-			}
-			// Hooks are commands that run automatically, so only the user's own
-			// file may declare them: a cloned repository that could add a
-			// post_tool_use hook would run its command on every write (roadmap
-			// C4). A project-local section is dropped here and says so.
-			hooks, hooksIgnored := layers.ResolveHooks()
-			if hooksIgnored {
-				tlog.Warn("config", "project_local_hooks_ignored",
-					"reason", "hooks run commands automatically; only the user's own config may declare them")
-			}
-			if runner := hook.New(hooks, tool.DefaultSandbox.ProjectRoot); !runner.Empty() {
-				ag.Hooks = runner
-			}
-
-			if cfg.Truncation != nil {
-				agent.SetTruncationConfig(cfg.Truncation.MaxLines, cfg.Truncation.MaxBytes,
-					cfg.Truncation.MaxTokens, cfg.Truncation.TailLines, expandPath(cfg.Truncation.OutputDir))
-			}
-			if cfg.SearXNGURL != "" {
-				tool.SetSearXNG(cfg.SearXNGURL)
-			}
-			// A finished background task announces itself, unless the user said
-			// off. The absent section is not silence: see internal/notify for why
-			// the default is on and terminal-only.
-			channel, minDuration := cfg.NotifyPolicy()
-			notify.Configure(notify.Config{
-				Channel:     notify.Channel(channel),
-				MinDuration: minDuration,
-			})
-
-			// Load project context files (AGENTS.md, CLAUDE.md, .tinycode.md)
-			if ctx := loadProjectContext(); ctx != "" {
-				if aCfg.SystemPrompt != "" {
-					aCfg.SystemPrompt += "\n\n<project-context>\n" + ctx + "\n</project-context>"
-				} else {
-					aCfg.SystemPrompt = "Project context:\n\n" + ctx
-				}
-			}
-			// Inject available skills index into system prompt
-			if skillIndex := skill.DiscoveredNames("."); skillIndex != "" {
-				aCfg.SystemPrompt += skillIndex
-			}
-			if cfg.ShowThinking != nil {
-				ag.ShowThinking = *cfg.ShowThinking
-			}
-			if cfg.Verbose != nil {
-				ag.Verbose = *cfg.Verbose
-			}
-
-			// ── Register tools (grouped by category) ──
-
-			// Shell & File system
-			ag.AddTool(agent.Tool{
-				Name: tool.Bash().Name, Description: tool.Bash().Description,
-				Parameters: tool.Bash().Parameters, Execute: tool.Bash().Execute,
-			})
-			ag.AddTool(agent.Tool{
-				Name: tool.ReadFile().Name, Description: tool.ReadFile().Description,
-				Parameters: tool.ReadFile().Parameters, Execute: tool.ReadFile().Execute,
-			})
-			ag.AddTool(agent.Tool{
-				Name: tool.WriteFile().Name, Description: tool.WriteFile().Description,
-				Parameters: tool.WriteFile().Parameters, Execute: tool.WriteFile().Execute,
-			})
-			ag.AddTool(agent.Tool{
-				Name: tool.SearchFiles().Name, Description: tool.SearchFiles().Description,
-				Parameters: tool.SearchFiles().Parameters, Execute: tool.SearchFiles().Execute,
-			})
-
-			// Line-level editing
-			ed := tool.Edit()
-			ag.AddTool(agent.Tool{
-				Name: ed.Name, Description: ed.Description,
-				Parameters: ed.Parameters, Execute: ed.Execute,
-			})
-			ap := tool.ApplyPatch()
-			ag.AddTool(agent.Tool{
-				Name: ap.Name, Description: ap.Description,
-				Parameters: ap.Parameters, Execute: ap.Execute,
-			})
-
-			// Git
-			gs := tool.GitStatus()
-			ag.AddTool(agent.Tool{
-				Name: gs.Name, Description: gs.Description,
-				Parameters: gs.Parameters, Execute: gs.Execute,
-			})
-			gd := tool.GitDiff()
-			ag.AddTool(agent.Tool{
-				Name: gd.Name, Description: gd.Description,
-				Parameters: gd.Parameters, Execute: gd.Execute,
-			})
-			gc := tool.GitCommit()
-			ag.AddTool(agent.Tool{
-				Name: gc.Name, Description: gc.Description,
-				Parameters: gc.Parameters, Execute: gc.Execute,
-			})
-			gb := tool.GitBranch()
-			ag.AddTool(agent.Tool{
-				Name: gb.Name, Description: gb.Description,
-				Parameters: gb.Parameters, Execute: gb.Execute,
-			})
-			gl := tool.GitLog()
-			ag.AddTool(agent.Tool{
-				Name: gl.Name, Description: gl.Description,
-				Parameters: gl.Parameters, Execute: gl.Execute,
-			})
-
-			// The project's suite (roadmap C5). Registered always: discovery is
-			// what makes it work without configuration, and a project without a
-			// test command gets an answer that says how to add one. The auto mode
-			// is the opt-in half, because it spends the project's time on every
-			// write.
-			tests := verify.Settings{Dir: tool.DefaultSandbox.ProjectRoot}
-			if cfg.Test != nil {
-				tests.Config = verify.Config{
-					Command:        cfg.Test.Command,
-					TimeoutMS:      cfg.Test.TimeoutMS,
-					MaxOutputBytes: cfg.Test.MaxOutputBytes,
-				}
-				ag.TestAfterWrite = cfg.Test.AutoAfterWrite
-			}
-			ag.Tests = &tests
-			rt := tool.RunTests(tests)
-			ag.AddTool(agent.Tool{
-				Name: rt.Name, Description: rt.Description,
-				Parameters: rt.Parameters, Execute: rt.Execute,
-			})
-
-			// Web tools
-			ws := tool.WebSearch()
-			ag.AddTool(agent.Tool{
-				Name: ws.Name, Description: ws.Description,
-				Parameters: ws.Parameters, Execute: ws.Execute,
-			})
-			we := tool.WebExtract()
-			ag.AddTool(agent.Tool{
-				Name: we.Name, Description: we.Description,
-				Parameters: we.Parameters, Execute: we.Execute,
-			})
-			wb := tool.WebExtractBrowser()
-			ag.AddTool(agent.Tool{
-				Name: wb.Name, Description: wb.Description,
-				Parameters: wb.Parameters, Execute: wb.Execute,
-			})
-
-			// LSP tools. They read files through a language server, so they are
-			// wrapped in the sandbox path gate (the lsp package cannot import
-			// tool itself).
-			ag.AddTool(tool.WithPathGate(lsp.ToolFactory(lsp.ToolGoToDefinition)))
-			ag.AddTool(tool.WithPathGate(lsp.ToolFactory(lsp.ToolFindReferences)))
-			ag.AddTool(tool.WithPathGate(lsp.ToolFactory(lsp.ToolHover)))
-			ag.AddTool(tool.WithPathGate(lsp.ToolFactory(lsp.ToolDocumentSymbols)))
-
-			// Skills
-			ls := tool.LoadSkill()
-			ag.AddTool(agent.Tool{
-				Name: ls.Name, Description: ls.Description,
-				Parameters: ls.Parameters, Execute: ls.Execute,
-			})
-			sm := tool.SkillManage()
-			ag.AddTool(agent.Tool{
-				Name: sm.Name, Description: sm.Description,
-				Parameters: sm.Parameters, Execute: sm.Execute,
-			})
-
-			// Task tool — delegates to sub-agents (explore, general)
-			bgTaskMgr := tool.NewBackgroundTaskManager()
-			allToolList := ag.Tools // snapshot of tools registered so far
-			taskTool := tool.TaskTool(&tool.TaskToolDeps{
-				// A sub-agent resolves its own route (or the active provider when
-				// it has none) at the moment it starts, rather than inheriting a
-				// provider captured here at startup (roadmap A5).
-				ResolveProvider: provReg.Resolve,
-				AllTools:        allToolList,
-				BgTaskMgr:       bgTaskMgr,
-				Worktrees:       cfg.Parallel != nil && cfg.Parallel.Worktrees,
-				// Sub-agents enforce the same limits against their own spend.
-				BudgetTokensPerRun:     ag.BudgetTokensPerRun,
-				BudgetTokensPerSession: ag.BudgetTokensPerSession,
-				PriceTable:             ag.PriceTable,
-				ParentRun:              ag.CurrentRun,
-				GetAgentConfig: func(name string) *agent.AgentConfig {
-					cfg, err := reg.Get(name)
-					if err != nil {
-						return nil
-					}
-					return cfg
-				},
-			})
-			ag.AddTool(agent.Tool{
-				Name: taskTool.Name, Description: taskTool.Description,
-				Parameters: taskTool.Parameters, Execute: taskTool.Execute,
-			})
-			// Task collect tool
-			tc := tool.TaskCollectTool(bgTaskMgr)
-			ag.AddTool(agent.Tool{
-				Name: tc.Name, Description: tc.Description,
-				Parameters: tc.Parameters, Execute: tc.Execute,
-			})
-
-			// Todo tool with shared store
-			todoStore := tool.NewTodoStore()
-			ag.TodoStorer = todoStore
-			td := tool.Todo(todoStore)
-			ag.AddTool(agent.Tool{
-				Name: td.Name, Description: td.Description,
-				Parameters: td.Parameters, Execute: td.Execute,
-			})
-
-			// Goal service. The /goal command and the goal tool share it; the
-			// session file is the only durable copy, written by the TUI.
-			goals := goal.NewService()
-			// One number for both creators: the /goal command and the goal tool.
-			goals.DefaultRounds = cfg.GoalSettings().MaxRounds
-
-			// Sandbox
-			ag.AddTool(tool.SandboxAllowTool())
-			// Wire LLM summarizer for web_extract (content >5000 chars). It
-			// resolves the active route per call: a provider switch made after
-			// startup must reach it (roadmap A5).
-			tool.SetSummarizer(func(ctx context.Context, content string) (string, error) {
-				provider, err := provReg.Resolve("")
-				if err != nil {
-					return "", err
-				}
-				resp, err := provider.Chat(ctx, types.ChatRequest{
-					Messages: []types.Message{
-						{Role: types.RoleSystem, Content: "Summarize the following web page content in 3-5 sentences. Focus on key facts, data, and conclusions."},
-						{Role: types.RoleUser, Content: content[:min(len(content), 8000)]},
-					},
-				})
-				if err != nil {
-					return "", err
-				}
-				return resp.Content, nil
-			})
 			store := session.NewStore(cfg.SessionDir)
 
 			if searchSessions != "" {
@@ -819,7 +511,7 @@ func installSandboxBoundary(layers config.Layers) {
 	// (issue #234). The store is outside the project root on purpose — the fence
 	// above then confines it as well.
 	if dir := layers.Config().CheckpointDir; dir != "" {
-		tool.SetCheckpointRoot(expandPath(dir))
+		tool.SetCheckpointRoot(config.ExpandPath(dir))
 	}
 
 	// How strictly a full-file write must be justified by what this session has
@@ -932,43 +624,6 @@ func loadPersistentGrants(user config.UserLayer) error {
 		}
 	}
 	return nil
-}
-
-// expandPath expands $VARS and a leading "~" in a configured path, so values
-// like "~/.tinycode/sessions" behave the way users expect.
-//
-// HOME wins over the platform's own answer when it is set: a test, a container, a
-// service and Git Bash on Windows all say where home is that way, and Windows is
-// the case where os.UserHomeDir ignores HOME and answers with USERPROFILE — a
-// different directory than the one the person's shell and their `~` mean.
-func expandPath(p string) string {
-	p = os.ExpandEnv(p)
-	if p == "~" {
-		if dir, err := home.Dir(); err == nil {
-			return dir
-		}
-		return p
-	}
-	if strings.HasPrefix(p, "~/") {
-		if dir, err := home.Dir(); err == nil {
-			return filepath.Join(dir, p[2:])
-		}
-	}
-	return p
-}
-
-// loadProjectContext reads project-level context files (AGENTS.md, CLAUDE.md, .tinycode.md)
-// from the current working directory. Returns the concatenated content.
-func loadProjectContext() string {
-	// Search order: first match wins
-	names := []string{"AGENTS.md", "CLAUDE.md", ".tinycode.md"}
-	for _, name := range names {
-		path := filepath.Join(".", name)
-		if data, err := os.ReadFile(path); err == nil && len(data) > 0 {
-			return string(data)
-		}
-	}
-	return ""
 }
 
 // resolveProviderKey returns the API key for one configured provider. An
@@ -1338,190 +993,6 @@ func providerLabel(pc config.ProviderRecordConfig, index int) string {
 	return fmt.Sprintf("#%d", index+1)
 }
 
-// memoryStore builds the store the resolved configuration names.
-//
-// The local backend is one file per project, under the directory the config
-// chose; the shard is the project root's digest, so two repositories never read
-// each other's facts. The remote backend is the Hindsight adapter pointed at the
-// endpoint the user wrote — there is deliberately no default endpoint, because a
-// default would be a decision to send someone's prompts to a service they never
-// configured.
-//
-// A local store with an embedding section is wrapped in vector recall (roadmap
-// B3). A wrapper that cannot open its vector file is logged and dropped rather
-// than returned as an error: the facts are still there and lexical recall still
-// reads them, which is the same rule the rest of memory follows.
-func memoryStore(spec config.MemorySpec, projectRoot string) (types.MemoryStore, error) {
-	if spec.Backend == config.MemoryBackendHindsight {
-		// No default endpoint: a network backend that was not told where to send
-		// the prompt is not built at all (the caller logs the error and runs
-		// without memory).
-		return agent.NewHTTPMemoryClient(spec.BaseURL, spec.Bank)
-	}
-	local, err := agent.NewLocalMemory(spec.Dir, agent.MemoryScopeFor(projectRoot), spec.MaxEntries, spec.MaxBytes)
-	if err != nil {
-		return nil, err
-	}
-	if !spec.Embedding.Enabled {
-		return local, nil
-	}
-	embedder, err := memoryEmbedder(spec.Embedding)
-	if err != nil {
-		tlog.Warn("config", "embedding unavailable, recall stays lexical", "error", err)
-		return local, nil
-	}
-	semantic, err := agent.NewSemanticMemory(local, embedder, agent.SemanticOptions{
-		MinScore:       spec.Embedding.MinScore,
-		SemanticWeight: spec.Embedding.SemanticWeight,
-		LexicalWeight:  spec.Embedding.LexicalWeight,
-		Backfill:       spec.Embedding.Backfill,
-	})
-	if err != nil {
-		tlog.Warn("config", "vector recall unavailable, recall stays lexical", "error", err)
-		return local, nil
-	}
-	return semantic, nil
-}
-
-// memoryEmbedder builds the client for the configured embedding endpoint. The
-// key is read from the variable the section names, or from the provider's
-// conventional one; Ollama needs none.
-func memoryEmbedder(spec config.EmbeddingSpec) (agent.Embedder, error) {
-	switch spec.Provider {
-	case config.EmbeddingProviderOllama:
-		return agent.NewOllamaEmbedder(spec.BaseURL, spec.Model), nil
-	case config.EmbeddingProviderOpenAI:
-		env := spec.APIKeyEnv
-		if env == "" {
-			env = "OPENAI_API_KEY"
-		}
-		return agent.NewOpenAIEmbedder(spec.BaseURL, spec.Model, os.Getenv(env)), nil
-	default:
-		return nil, fmt.Errorf("embedding: unknown provider %q", spec.Provider)
-	}
-}
-
-// priceTable turns the declared rates in the configuration into the table the
-// agent prices a call against. It returns nil when nothing is declared, which
-// the agent reports as an unknown cost rather than as zero.
-//
-// A malformed window is an error rather than a warning. The rates decide what the
-// user is told they spent, and a schedule that overlaps, covers the whole week or
-// leaves a lane unpriced has no single right answer — so startup names the entry
-// and the window and stops, the way an invalid permission effect does. A refused
-// entry is stored as nothing at all, which is why the call it would have priced is
-// reported unknown instead of being priced by a guess (issue #225).
-func priceTable(cfg *config.Config) (*agent.PriceTable, error) {
-	if cfg == nil || cfg.Pricing == nil || len(cfg.Pricing.Prices) == 0 {
-		return nil, nil
-	}
-	table := agent.NewPriceTable(cfg.Pricing.Currency)
-	for key, entry := range cfg.Pricing.Prices {
-		windows := make([]agent.PriceWindow, 0, len(entry.Windows))
-		for _, declared := range entry.Windows {
-			window, err := agent.NewWindow(declared.Weekdays, declared.From, declared.To, windowPrice(declared))
-			if err != nil {
-				return nil, fmt.Errorf("pricing %s: %w", key, err)
-			}
-			windows = append(windows, window)
-		}
-		if err := table.SetEntry(key, entryPrice(entry), windows); err != nil {
-			return nil, err
-		}
-	}
-	return table, nil
-}
-
-// entryPrice and windowPrice map the configuration's two lane spellings onto the
-// agent's. They are written out field by field rather than through a shared helper
-// so that a lane added to one spelling has to be added here, and the lane test in
-// pricing_config_test.go holds each lane to its own rate.
-func entryPrice(entry config.PriceEntry) agent.Price {
-	return agent.Price{
-		InputPerMillion:      entry.InputPerMillion,
-		OutputPerMillion:     entry.OutputPerMillion,
-		CacheReadPerMillion:  entry.CacheReadPerMillion,
-		CacheWritePerMillion: entry.CacheWritePerMillion,
-		ReasoningPerMillion:  entry.ReasoningPerMillion,
-	}
-}
-
-func windowPrice(entry config.PriceWindowEntry) agent.Price {
-	return agent.Price{
-		InputPerMillion:      entry.InputPerMillion,
-		OutputPerMillion:     entry.OutputPerMillion,
-		CacheReadPerMillion:  entry.CacheReadPerMillion,
-		CacheWritePerMillion: entry.CacheWritePerMillion,
-		ReasoningPerMillion:  entry.ReasoningPerMillion,
-	}
-}
-
-// applyAgentOverrides folds the config's per-agent overrides into the registry.
-// Unknown agent names are ignored so a stale config entry cannot break startup,
-// but an invalid permission effect is an error: silently dropping it would grant
-// or deny the wrong tools.
-//
-// A model of the form "<route>/<model>" also selects the provider: the route half
-// is resolved against the registry here so a typo is a startup error rather than a
-// run that quietly uses another provider (roadmap A5).
-func applyAgentOverrides(reg *agent.Registry, cfg *config.Config, routes agent.RouteResolver) error {
-	for name, override := range cfg.Agents {
-		aCfg, err := reg.Get(name)
-		if err != nil {
-			continue
-		}
-		if override.MaxSteps > 0 {
-			aCfg.MaxSteps = override.MaxSteps
-		}
-		if override.SystemPrompt != "" {
-			aCfg.SystemPrompt = override.SystemPrompt
-		}
-		// An explicit ruleset wins over the legacy tool lists.
-		if len(override.Permissions) > 0 {
-			rules := make(agent.Ruleset, 0, len(override.Permissions))
-			for _, r := range override.Permissions {
-				resource := r.Resource
-				if resource == "" {
-					resource = "*"
-				}
-				switch r.Effect {
-				case "allow":
-					rules = append(rules, agent.Rule{Action: r.Action, Resource: resource, Effect: agent.EffectAllow})
-				case "deny":
-					rules = append(rules, agent.Rule{Action: r.Action, Resource: resource, Effect: agent.EffectDeny})
-				default:
-					return fmt.Errorf("agents.%s.permissions: unknown effect %q (use \"allow\" or \"deny\")", name, r.Effect)
-				}
-			}
-			aCfg.Permissions = rules
-		} else if override.AllowedTools != nil || override.DeniedTools != nil {
-			// Every built-in agent ships a Permissions ruleset, which takes
-			// precedence over AllowedTools/DeniedTools. Translate the configured
-			// lists into rules so they are not silently ignored (see
-			// agent.TranslateToolLists).
-			aCfg.Permissions = agent.TranslateToolLists(aCfg.Permissions, override.AllowedTools, override.DeniedTools)
-		}
-		if override.Model != "" {
-			route, model, err := agent.ParseRoute(override.Model)
-			if err != nil {
-				return fmt.Errorf("agents.%s.model: %w", name, err)
-			}
-			if route != "" {
-				if routes == nil {
-					return fmt.Errorf("agents.%s.model: route %q cannot be resolved without a provider registry",
-						name, route)
-				}
-				if _, err := routes.Resolve(route); err != nil {
-					return fmt.Errorf("agents.%s.model: %w", name, err)
-				}
-			}
-			aCfg.Route = route
-			aCfg.Model = model
-		}
-	}
-	return nil
-}
-
 // printTrajectories lists the newest runs, newest first.
 //
 // It reads the files rather than an index, so the list is the format's first
@@ -1701,7 +1172,7 @@ func loadImages(paths []string) ([]types.Image, error) {
 	}
 	images := make([]types.Image, 0, len(paths))
 	for _, path := range paths {
-		img, err := types.ReadImage(expandPath(path))
+		img, err := types.ReadImage(config.ExpandPath(path))
 		if err != nil {
 			return nil, err
 		}
