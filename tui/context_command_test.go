@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yusiwen/tinycode/agent"
 	"github.com/yusiwen/tinycode/session"
 	"github.com/yusiwen/tinycode/types"
 	"path/filepath"
@@ -180,7 +181,7 @@ func TestPinSurvivesTheSessionFile(t *testing.T) {
 	}
 
 	// And the resume path restores it into the history the compressor reads.
-	restored := historyFromSession(saved.Messages)
+	restored := agent.HistoryFromSession(saved.Messages)
 	if len(restored) != 4 || !restored[2].Pinned || restored[0].Pinned {
 		t.Fatalf("historyFromSession lost the pin: %+v", restored)
 	}
