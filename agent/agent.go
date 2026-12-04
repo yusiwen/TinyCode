@@ -418,6 +418,20 @@ func (a *Agent) recordTurn(user, assistant, reasoning string, images []types.Ima
 // tell two agents' run 1 apart.
 var runIDSeq atomic.Int64
 
+// RunResult is how a run ended: the answer, the stop reason and the number of
+// steps it took. Run and RunWithImages return the answer alone, because that is
+// what every existing caller wanted; a caller that has to report the run — a
+// service writing run.end — calls RunWithOutcome instead (issue #407).
+//
+// Stop is one of types.RunStop*; Steps is the same count the trajectory
+// records, which means a run stopped by its budget reports the steps that had
+// already spent rather than zero.
+type RunResult struct {
+	Answer string
+	Stop   string
+	Steps  int
+}
+
 // Run executes the ReAct loop for a user prompt.
 func (a *Agent) Run(ctx context.Context, prompt string) (answer string, runErr error) {
 	return a.RunWithImages(ctx, prompt, nil)
@@ -427,11 +441,19 @@ func (a *Agent) Run(ctx context.Context, prompt string) (answer string, runErr e
 // it. The images are part of the user message, so every place the turn is
 // recorded — the history the next run reads, the session file — keeps them.
 func (a *Agent) RunWithImages(ctx context.Context, prompt string, images []types.Image) (answer string, runErr error) {
+	result, err := a.RunWithOutcome(ctx, prompt, images)
+	return result.Answer, err
+}
+
+// RunWithOutcome is RunWithImages with the run's ending as well as its answer:
+// the stop reason a client sees and the number of steps. Every exit path sets
+// both, including a cancellation and a provider error caused by it.
+func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []types.Image) (result RunResult, runErr error) {
 	// A run that ends — whatever the outcome — is a fact a user hook may want
 	// (roadmap C4). The report is deferred so every exit path has one, and it
 	// gets its own context: the run's may be cancelled by the time it fires.
 	if a.Hooks != nil && !a.Hooks.Empty() {
-		defer func() { a.stopHook(answer, runErr) }()
+		defer func() { a.stopHook(result.Answer, runErr) }()
 	}
 	a.runSerial++
 	a.runID = fmt.Sprintf("%s-%d", "run", runIDSeq.Add(1))
@@ -467,6 +489,8 @@ func (a *Agent) RunWithImages(ctx context.Context, prompt string, images []types
 		case runErr != nil:
 			stop = trajectoryStopError
 		}
+		result.Stop = stop
+		result.Steps = outcome.steps
 		a.finishTrajectory(stop, outcome.steps, runStarted, costStart, unknownStart)
 	}()
 	// A route is resolved before anything is spent. A pin that names no
@@ -475,7 +499,7 @@ func (a *Agent) RunWithImages(ctx context.Context, prompt string, images []types
 	// (roadmap A5).
 	provider, err := a.chatProvider()
 	if err != nil {
-		return "", err
+		return RunResult{}, err
 	}
 	// Resolve system prompt from config, falling back to Agent.SystemPrompt
 	sysPrompt := a.SystemPrompt
@@ -567,7 +591,7 @@ func (a *Agent) RunWithImages(ctx context.Context, prompt string, images []types
 			outcome.stop = trajectoryStopBudget
 			tlog.Info("agent.loop", "budget reached", "budget", which, "limit", limit, "spent", spent, "steps", step)
 			a.recordTurn(prompt, msg, "", images)
-			return msg, nil
+			return RunResult{Answer: msg}, nil
 		}
 
 		// The outcome counts the step that is about to make a model call, not
@@ -653,7 +677,7 @@ func (a *Agent) RunWithImages(ctx context.Context, prompt string, images []types
 		if err != nil {
 			tlog.Error("agent.loop", "llm error", "step", step, "error", err)
 			a.HandleContextError(err)
-			return "", fmt.Errorf("LLM call failed: %w", err)
+			return RunResult{}, fmt.Errorf("LLM call failed: %w", err)
 		}
 		a.recordCall(callbacks, resp, started, step)
 
@@ -686,7 +710,7 @@ func (a *Agent) RunWithImages(ctx context.Context, prompt string, images []types
 			if a.trajRun != nil {
 				a.trajRun.StepEnd(step, a.now().Sub(stepStarted))
 			}
-			return resp.Content, nil
+			return RunResult{Answer: resp.Content}, nil
 		}
 
 		// Multiple tool calls in one step
@@ -949,7 +973,7 @@ func (a *Agent) RunWithImages(ctx context.Context, prompt string, images []types
 				}
 				a.stepName("[step %d] security block detected, bypassing LLM", step)
 				a.recordTurn(prompt, r.Result, "", images)
-				return r.Result, nil
+				return RunResult{Answer: r.Result}, nil
 			}
 
 			messages = append(messages, types.Message{
@@ -1029,11 +1053,11 @@ func (a *Agent) RunWithImages(ctx context.Context, prompt string, images []types
 		StreamCallbacks: summaryCallbacks,
 	})
 	if err != nil {
-		return "", fmt.Errorf("step limit summary failed: %w", err)
+		return RunResult{}, fmt.Errorf("step limit summary failed: %w", err)
 	}
 	a.recordCall(summaryCallbacks, resp, started, step)
 	a.recordTurn(prompt, resp.Content, resp.ReasoningContent, images)
-	return resp.Content, nil
+	return RunResult{Answer: resp.Content}, nil
 }
 
 // CompressHistory compresses a.History in-place using the agent's provider for

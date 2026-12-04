@@ -15,13 +15,17 @@ import (
 // an evaluation harness has to tell apart, and anything finer is derivable from
 // the events (a budget stop is also a run whose last llm.call is the one that
 // crossed the line).
+// The trajectory records the run's stop in the vocabulary a caller sees as well
+// (types.RunStop*): one set of strings, so the record and the result cannot
+// disagree about how a run ended. The local names keep the recording code
+// reading as the record it is.
 const (
-	trajectoryStopFinal     = "final"
-	trajectoryStopBudget    = "budget"
-	trajectoryStopBlocked   = "blocked"
-	trajectoryStopStepLimit = "step_limit"
-	trajectoryStopCancelled = "cancelled"
-	trajectoryStopError     = "error"
+	trajectoryStopFinal     = types.RunStopFinal
+	trajectoryStopBudget    = types.RunStopBudget
+	trajectoryStopBlocked   = types.RunStopBlocked
+	trajectoryStopStepLimit = types.RunStopStepLimit
+	trajectoryStopCancelled = types.RunStopCancelled
+	trajectoryStopError     = types.RunStopError
 )
 
 // What one provider call produced.

@@ -140,6 +140,19 @@ const (
 	RunStatusDenied = "denied"
 )
 
+// The vocabulary a run ends with. It is the set the trajectory records and the
+// one a service reports as run.end's stop_reason (docs/service-mode.md §5), so a
+// run reads the same whether it is taken from its record or from the run's own
+// result.
+const (
+	RunStopFinal     = "final"
+	RunStopBudget    = "budget"
+	RunStopBlocked   = "blocked"
+	RunStopStepLimit = "step_limit"
+	RunStopCancelled = "cancelled"
+	RunStopError     = "error"
+)
+
 // Usage is the token accounting a provider reported for one request.
 //
 // It travels as a pointer on ChatResponse because "this endpoint reported no
