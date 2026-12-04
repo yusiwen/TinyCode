@@ -91,6 +91,8 @@ func New(cfg Config) (*Server, error) {
 	s.mux.HandleFunc("/v1/runs", s.authorized(s.startRun))
 	s.mux.HandleFunc("/v1/runs/{id}/events", s.authorized(s.events))
 	s.mux.HandleFunc("/v1/runs/{id}/cancel", s.authorized(s.cancelRun))
+	s.mux.HandleFunc("/v1/sessions", s.authorized(s.handleSessions))
+	s.mux.HandleFunc("/v1/sessions/{id}", s.authorized(s.handleSession))
 	s.mux.HandleFunc("/", s.notFound)
 	return s, nil
 }
@@ -368,6 +370,35 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+}
+
+// sessions serves GET /v1/sessions: the list a client renders or walks by
+// parent_session, wrapped so pagination is an added field rather than a changed
+// shape (docs/service-mode.md §4, §10).
+func (s *Server) handleSessions(w http.ResponseWriter, r *http.Request) {
+	if !s.method(w, r, http.MethodGet) {
+		return
+	}
+	infos := s.cfg.Sessions.List()
+	if infos == nil {
+		infos = []session.SessionInfo{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sessions": infos, "next": nil})
+}
+
+// session serves GET /v1/sessions/{id}: the summary and the transcript as JSON,
+// not the tree text the CLI renders. A client that wants the forest rebuilds it
+// from parent_session (H3).
+func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
+	if !s.method(w, r, http.MethodGet) {
+		return
+	}
+	saved, err := s.cfg.Sessions.Load(r.PathValue("id"))
+	if err != nil {
+		s.fail(w, http.StatusNotFound, "not_found", "no such session")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"summary": saved.Summary(), "messages": saved.Messages})
 }
 
 func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request) {

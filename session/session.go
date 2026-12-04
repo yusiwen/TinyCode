@@ -470,7 +470,7 @@ func (st *Store) Search(query string) []SessionInfo {
 			}
 		}
 		if matched {
-			results = append(results, s.info())
+			results = append(results, s.Summary())
 		}
 	}
 	sort.Slice(results, func(i, j int) bool {
@@ -525,7 +525,9 @@ type SessionInfo struct {
 }
 
 // info summarizes the session for listing and for the branch tree.
-func (s *Session) info() SessionInfo {
+// Summary is the session's metadata, for listings, the branch tree and the
+// service's session endpoints: one mapping, so a field cannot mean two things.
+func (s *Session) Summary() SessionInfo {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return SessionInfo{
@@ -568,7 +570,7 @@ func (st *Store) infos() []SessionInfo {
 		if err != nil {
 			continue
 		}
-		out = append(out, s.info())
+		out = append(out, s.Summary())
 	}
 	return out
 }

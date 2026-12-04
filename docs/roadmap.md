@@ -18,10 +18,10 @@ for the branch-handling gaps, and C9 was recorded on 2026-12-01 when the write g
 
 | State | Entries | Note |
 | :--- | ---: | :--- |
-| Delivered | 31 | the entry's **Picked up** line names the issue that landed it |
+| Delivered | 32 | the entry's **Picked up** line names the issue that landed it |
 | Refuted | 1 | E5 — the capability exists, recorded so it is not re-filed |
 | In progress | 1 | H4's S1 is delivered; the rest of H4 is recorded and not started |
-| Not started | 13 | verified gaps; F5, F6, F7 and E2 name a filed issue, the other nine have none |
+| Not started | 12 | verified gaps; F5, F6 and F7 name a filed issue, the other nine have none |
 | **Total** | **46** | counted by the command below the table |
 
 The count in the Total row is a number written into a document, so one command has to reproduce it — and
@@ -84,7 +84,7 @@ are about.
 | D6 | No virtual terminal pane | Not started |
 | D7 | No persistent goal and no continuation driver | Delivered — #259 |
 | E1 | Cannot serve as an MCP server | Not started |
-| E2 | No service mode | Not started — #385 (design recorded) |
+| E2 | No service mode | Delivered — #385 |
 | E3 | No IDE plugin | Not started |
 | E4 | Trajectories are not persisted in an analysable format | Delivered — #249 |
 | E5 | Refuted: project instruction files *are* loaded | Refuted |
@@ -864,13 +864,25 @@ pinned to the tree of the day each was filed.
 
 ### E2 — No service mode
 
-- **Filed**: [#385](https://github.com/yusiwen/TinyCode/issues/385) — 2026-11-30, not started. The design
-  — exposure, the token, the permission policy for a caller with no terminal, the HTTP surface and the
-  event contract — is recorded in [service-mode.md](service-mode.md). Its §9 decisions were confirmed on
-  2026-12-03 and §10 records the seams v1 leaves so a later widening is additive; S1 is the first slice.
-- **Gap**: no HTTP or SSE API, so an IDE, a web front-end or another orchestrator cannot drive it.
-- **Evidence**: the entry points are the TUI, a one-shot prompt (`main.go`) and the internal
-  `__sandbox-exec` launcher subcommand; there is no `serve` command and no `http.ListenAndServe` in
+- **Picked up**: [#385](https://github.com/yusiwen/TinyCode/issues/385) — S1 (the headless run seam,
+  `sessionrun`), S2 (`serve`: health, start, events, cancel, the token and the loopback refusal), S3 (the
+  session endpoints, and the walkthrough in [service-mode.md](service-mode.md) §12).
+  **Delivered 2026-12-04** (#413, #416, #417): `tinycode serve` runs one session at a time behind a
+  bearer token on loopback, streams a run as SSE with monotonic `seq` and E4's stop reason, cancels on a
+  disconnect, and lists or reads the store. The agent comes from the same `internal/compose` the TUI
+  uses, and the per-run boundary is frozen onto the run's context. Gates: `serve/server_test.go`,
+  `sessionrun/session_test.go` and the `failover-counted` scenario. Boundaries: S4 (TLS, per-client
+  tokens, an audit log, an answer for permissions away from the terminal) is deferred by name and
+  tracked in [#418](https://github.com/yusiwen/TinyCode/issues/418); the event journal is in memory,
+  `usage` carries no cost, and the session list is unpaginated (`next` is reserved).
+- **Filed**: [#385](https://github.com/yusiwen/TinyCode/issues/385) — 2026-11-30. The design — exposure,
+  the token, the permission policy for a caller with no terminal, the HTTP surface and the event
+  contract — is recorded in [service-mode.md](service-mode.md); its §9 decisions were confirmed on
+  2026-12-03, and §10 records the seams v1 leaves so a later widening is additive.
+- **Gap** (the state before #385): no HTTP or SSE API, so an IDE, a web front-end or another orchestrator
+  cannot drive it.
+- **Evidence**: the entry points were the TUI, a one-shot prompt (`main.go`) and the internal
+  `__sandbox-exec` launcher subcommand; there was no `serve` command and no `http.ListenAndServe` in
   `main.go`.
 - **Effort**: ~3–5 d.
 

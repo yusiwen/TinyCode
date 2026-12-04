@@ -605,3 +605,101 @@ func TestHealthRefusesAPlainTextMethodBody(t *testing.T) {
 	}
 	resp.Body.Close()
 }
+
+// TestSessionsListIsWrapped is §4's list shape: the sessions array plus the
+// `next` field a later cursor will fill in, so pagination is an added field
+// rather than an array becoming an object (§10).
+func TestSessionsListIsWrapped(t *testing.T) {
+	h := newHarness(t, textProvider("hi"))
+
+	first := h.store.Create("TUI-20260101-000001")
+	first.Append(types.Message{Role: types.RoleUser, Content: "one"})
+	if err := first.Flush(); err != nil {
+		t.Fatalf("seed first: %v", err)
+	}
+	second := h.store.Create("TUI-20260101-000002")
+	second.Append(types.Message{Role: types.RoleUser, Content: "two"})
+	second.Append(types.Message{Role: types.RoleAssistant, Content: "two"})
+	if err := second.Flush(); err != nil {
+		t.Fatalf("seed second: %v", err)
+	}
+
+	resp := h.do(http.MethodGet, "/v1/sessions", nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	body := decode(t, resp)
+	next, ok := body["next"]
+	if !ok || next != nil {
+		t.Fatalf("next = %v, want an explicit null", next)
+	}
+	sessions, ok := body["sessions"].([]any)
+	if !ok {
+		t.Fatalf("sessions = %T, want an array", body["sessions"])
+	}
+	if len(sessions) != 2 {
+		t.Fatalf("sessions = %d, want 2", len(sessions))
+	}
+	byID := map[string]map[string]any{}
+	for _, entry := range sessions {
+		item := entry.(map[string]any)
+		byID[item["id"].(string)] = item
+	}
+	if got := byID["TUI-20260101-000002"]["message_count"]; got != float64(2) {
+		t.Fatalf("message_count = %v, want 2", got)
+	}
+	if _, ok := byID["TUI-20260101-000001"]["updated_at"]; !ok {
+		t.Fatal("the list entry has no updated_at")
+	}
+
+	// The listing is behind the same token as every other /v1 request.
+	unauth, err := http.Get(h.ts.URL + "/v1/sessions")
+	if err != nil {
+		t.Fatalf("unauthenticated list: %v", err)
+	}
+	if unauth.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated status = %d, want 401", unauth.StatusCode)
+	}
+	unauth.Body.Close()
+}
+
+func TestSessionDetailReturnsTheTranscript(t *testing.T) {
+	h := newHarness(t, textProvider("hi"))
+	saved := h.store.Create("TUI-20260101-000003")
+	saved.Append(types.Message{Role: types.RoleUser, Content: "question"})
+	saved.Append(types.Message{Role: types.RoleAssistant, Content: "answer"})
+	if err := saved.Flush(); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	resp := h.do(http.MethodGet, "/v1/sessions/"+saved.ID, nil)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	body := decode(t, resp)
+	summary, ok := body["summary"].(map[string]any)
+	if !ok || summary["id"] != saved.ID {
+		t.Fatalf("summary = %v", body["summary"])
+	}
+	messages, ok := body["messages"].([]any)
+	if !ok || len(messages) != 2 {
+		t.Fatalf("messages = %v", body["messages"])
+	}
+	if messages[1].(map[string]any)["content"] != "answer" {
+		t.Fatalf("transcript = %v", messages)
+	}
+
+	missing := h.do(http.MethodGet, "/v1/sessions/TUI-nope", nil)
+	if missing.StatusCode != http.StatusNotFound {
+		t.Fatalf("missing session status = %d, want 404", missing.StatusCode)
+	}
+	if code := errorCode(t, missing); code != "not_found" {
+		t.Fatalf("code = %q", code)
+	}
+
+	wrongMethod := h.do(http.MethodPost, "/v1/sessions/"+saved.ID, nil)
+	if wrongMethod.StatusCode != http.StatusMethodNotAllowed {
+		t.Fatalf("POST status = %d, want 405", wrongMethod.StatusCode)
+	}
+	wrongMethod.Body.Close()
+}

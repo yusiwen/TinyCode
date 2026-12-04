@@ -257,3 +257,53 @@ avoid.
 - A second stream of one run starts at the current end, not at `seq` 1; the first starts at `seq` 1.
 - A body with a non-text `parts` element → 415, and no run or session is created.
 - A request carrying `Last-Event-ID` → served normally, the header ignored (reserved for §10).
+
+## 12. Using it
+
+Start the service and read the token path it prints; the token itself is never printed (`--port 0` picks an
+ephemeral port, `--token-file` uses a provisioned one instead):
+
+```bash
+tinycode serve --port 7707
+# TinyCode service on http://127.0.0.1:7707 (token file: ~/.tinycode/serve.token)
+TOKEN=$(cat ~/.tinycode/serve.token)
+```
+
+Every request carries the token, health included; an `Origin` header is refused.
+
+```bash
+curl -s -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7707/v1/health
+# {"ok":true,"version":"…"}
+
+curl -s -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+     -d '{"prompt":"summarize the repository","mode":"plan","project_root":"/repo"}' \
+     http://127.0.0.1:7707/v1/runs
+# {"run_id":"run-…","session_id":"API-…"}
+```
+
+Then follow the run — the stream is its lifeline, so closing it cancels the run, and `run.end` is the last
+event:
+
+```bash
+curl -N -H "Authorization: Bearer $TOKEN" http://127.0.0.1:7707/v1/runs/run-…/events
+# event: run.start
+# id: 1
+# data: {"v":1,"run_id":"run-…","seq":1,"ts":"…","type":"run.start","session_id":"API-…",…}
+```
+
+Cancelling and reading the store:
+
+```bash
+curl -s -X POST -H "Authorization: Bearer $TOKEN" \
+     http://127.0.0.1:7707/v1/runs/run-…/cancel
+# {"cancelled":true}
+
+curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:7707/v1/sessions"
+# {"sessions":[{"id":"API-…","message_count":4,…}],"next":null}
+
+curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:7707/v1/sessions/API-…"
+# {"summary":{…},"messages":[…]}
+```
+
+One run at a time in v1: a second `POST /v1/runs` is `409` with the active `run_id`. A resumed session that
+another process is writing is refused by the session store (`session changed on disk`, §6).
