@@ -290,29 +290,6 @@ func (m *TuiModel) filteredCmds() []cmdEntry {
 	return filtered
 }
 
-// historyFromSession turns a persisted transcript back into the multi-turn
-// history the agent loop sends as context.
-//
-// Only user and assistant turns are restored. A "system" entry in the session
-// is command output the interface rendered ("Unknown command", "Switched
-// theme", …), not dialogue, and feeding it to the model would invent a
-// conversation that never happened. Reasoning is dropped on purpose: the
-// provider resends reasoning_content verbatim, and a thinking block from an
-// earlier turn is not input the model should read back.
-func historyFromSession(msgs []types.Message) []types.Message {
-	history := make([]types.Message, 0, len(msgs))
-	for _, m := range msgs {
-		if m.Role != types.RoleUser && m.Role != types.RoleAssistant {
-			continue
-		}
-		if strings.TrimSpace(m.Content) == "" && len(m.Images) == 0 {
-			continue
-		}
-		history = append(history, types.Message{Role: m.Role, Content: m.Content, Pinned: m.Pinned, Images: m.Images})
-	}
-	return history
-}
-
 // adoptSession makes branch the current session: transcript, model context,
 // task list, goal and per-session counters all change together.
 //
@@ -337,7 +314,7 @@ func (m *TuiModel) adoptSession(branch *session.Session) {
 	}
 	// The model's copy is rebuilt with the same rule a resume uses: user and
 	// assistant turns only, never command output and never prior reasoning.
-	m.agent.History = historyFromSession(branch.Messages)
+	m.agent.History = agent.HistoryFromSession(branch.Messages)
 	// The kept-path rule is the user's, and it survives the file with the turns.
 	m.agent.KeptPaths = append([]string(nil), branch.KeptPaths...)
 	// What this session has read travels with it too, or a resume would start
