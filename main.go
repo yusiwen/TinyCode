@@ -4,10 +4,13 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"net"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/joho/godotenv"
@@ -17,6 +20,7 @@ import (
 	"github.com/yusiwen/tinycode/i18n"
 	"github.com/yusiwen/tinycode/internal/compose"
 	"github.com/yusiwen/tinycode/lsp"
+	"github.com/yusiwen/tinycode/serve"
 	"github.com/yusiwen/tinycode/session"
 	"github.com/yusiwen/tinycode/tlog"
 	"github.com/yusiwen/tinycode/tool"
@@ -137,6 +141,10 @@ func newRootCmd() *cobra.Command {
 					tool.DefaultSandbox.DenyCommands, cfg.Sandbox.DenyCommands...)
 			}
 			applySandboxCapabilityPolicy(&cfg, layers.User)
+			// A caller with no terminal cannot answer a permission dialog: a
+			// refused path must be denied and reported, not queued forever
+			// (docs/service-mode.md §3).
+			tool.SetInteractive(false)
 
 			// The language server workspace is the project, not the directory that
 			// stores sessions — and it is the same root the fence was just built
@@ -462,7 +470,126 @@ func newRootCmd() *cobra.Command {
 	rootCmd.Flags().StringVar(&lang, "lang", "", "Interface language: en or zh (default: from config, $TINYCODE_LANG or the locale)")
 	rootCmd.Flags().StringArrayVar(&imagePaths, "image", nil, "Attach an image to the prompt (png, jpeg, gif or webp; repeatable)")
 
+	rootCmd.AddCommand(newServeCmd())
+
 	return rootCmd
+}
+
+// newServeCmd is the loopback service: the same composition and run seam the TUI
+// drives, with the HTTP surface of docs/service-mode.md §4 on top.
+func newServeCmd() *cobra.Command {
+	var listen string
+	var port int
+	var tokenFile string
+	var sessionDir, model, apiKey, baseURL, logLevel string
+
+	cmd := &cobra.Command{
+		Use:   "serve",
+		Short: "Run a loopback HTTP/SSE service over the run seam",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			layers := config.LoadLayers()
+			cfg := layers.Config()
+			i18n.SetLanguage(i18n.Detect(cfg.Language, os.Getenv))
+
+			logDir := filepath.Join(config.ExpandPath(cfg.SessionDir), "..", "log")
+			lvl := tlog.ParseLevel(cfg.LogLevel)
+			if logLevel != "" {
+				lvl = tlog.ParseLevel(logLevel)
+			}
+			tlog.Init(logDir, lvl)
+			defer tlog.Close()
+
+			if sessionDir != "" {
+				cfg.SessionDir = config.ExpandPath(sessionDir)
+			} else {
+				cfg.SessionDir = config.ExpandPath(cfg.SessionDir)
+			}
+
+			provReg, err := buildProviderRegistry(&cfg, apiKey, model, baseURL)
+			if err != nil {
+				return err
+			}
+			// The same process-level boundary the TUI installs; a run's own root
+			// arrives with its request and is frozen onto its context by
+			// sessionrun (docs/service-mode.md §3).
+			installSandboxBoundary(layers)
+			if cfg.Sandbox != nil && len(cfg.Sandbox.DenyCommands) > 0 {
+				tool.DefaultSandbox.DenyCommands = append(
+					tool.DefaultSandbox.DenyCommands, cfg.Sandbox.DenyCommands...)
+			}
+			applySandboxCapabilityPolicy(&cfg, layers.User)
+
+			built, err := compose.New(compose.Settings{
+				Config:    &cfg,
+				Layers:    layers,
+				Providers: provReg,
+			})
+			if err != nil {
+				return err
+			}
+
+			token, tokenPath, err := resolveServeToken(tokenFile, cfg.SessionDir)
+			if err != nil {
+				return err
+			}
+			addr, err := serve.ListenAddress(listen, port)
+			if err != nil {
+				return err
+			}
+
+			srv, err := serve.New(serve.Config{
+				Version:  Version,
+				Token:    token,
+				Sessions: session.NewStore(cfg.SessionDir),
+				// One run at a time in v1, and sessionrun rebuilds the history
+				// per run, so one agent serves them all.
+				NewAgent: func() *agent.Agent { return built.Agent },
+			})
+			if err != nil {
+				return err
+			}
+			defer srv.Close()
+
+			ln, err := net.Listen("tcp", addr)
+			if err != nil {
+				return fmt.Errorf("serve: listen %s: %w", addr, err)
+			}
+			fmt.Printf("TinyCode service on http://%s (token file: %s)\n", ln.Addr(), tokenPath)
+
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
+			return srv.Serve(ctx, ln)
+		},
+	}
+	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1", "address to bind; loopback only until the deferred remote slice")
+	cmd.Flags().IntVar(&port, "port", 7707, "port to bind (0 picks an ephemeral one)")
+	cmd.Flags().StringVar(&tokenFile, "token-file", "", "read the bearer token from this file instead of generating one")
+	cmd.Flags().StringVar(&sessionDir, "session-dir", "", "session directory")
+	cmd.Flags().StringVar(&model, "model", "", "model name")
+	cmd.Flags().StringVar(&apiKey, "api-key", "", "API key")
+	cmd.Flags().StringVar(&baseURL, "base-url", "", "API base URL")
+	cmd.Flags().StringVar(&logLevel, "log-level", "", "log level")
+	return cmd
+}
+
+// resolveServeToken returns the bearer token and the path it was printed from:
+// the user's file when one was named, a fresh random token written 0600
+// otherwise. A token that cannot be written fails the start rather than leaving
+// the service open (docs/service-mode.md §2).
+func resolveServeToken(tokenFile, sessionDir string) (string, string, error) {
+	if tokenFile != "" {
+		token, err := serve.ReadToken(tokenFile)
+		return token, tokenFile, err
+	}
+	path := serve.DefaultTokenPath(sessionDir)
+	token, err := serve.Token()
+	if err != nil {
+		return "", "", err
+	}
+	if err := serve.WriteToken(path, token); err != nil {
+		return "", "", err
+	}
+	return token, path, nil
 }
 
 // installSandboxBoundary puts the boundary in place for this process: the root
