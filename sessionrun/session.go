@@ -35,6 +35,10 @@ type Request struct {
 	// working directory. The request cannot widen the boundary after the run
 	// starts: the policy is frozen onto the run's context.
 	ProjectRoot string
+	// Grants are directories added to the run's writable roots for this run
+	// only, already canonical and approved by the caller's own policy (the
+	// service validates them against its operator roots before they arrive).
+	Grants []string
 }
 
 // Observer receives a run's stream. Tool events arrive from the tool-execution
@@ -59,6 +63,7 @@ type RunInfo struct {
 	ProjectRoot string
 	Provider    string
 	Model       string
+	Grants      []string
 }
 
 // Result is one finished run: the agent's answer, stop reason and steps, and the
@@ -140,6 +145,7 @@ func (s *Session) Run(ctx context.Context, req Request, obs Observer) (Result, e
 			ProjectRoot: policy.ProjectRoot,
 			Provider:    providerName(ag),
 			Model:       modelName(ag),
+			Grants:      append([]string(nil), req.Grants...),
 		})
 	}
 	result, runErr := ag.RunWithOutcome(ctx, req.Prompt, nil)
@@ -239,6 +245,15 @@ func policyFor(req Request) (types.SandboxPolicy, error) {
 	}
 	if mode == types.SandboxWorkspaceWrite {
 		policy.Roots = []string{resolved}
+		for _, grant := range req.Grants {
+			canonical, err := canonicalRoot(grant)
+			if err != nil {
+				return types.SandboxPolicy{}, err
+			}
+			if canonical != resolved {
+				policy.Roots = append(policy.Roots, canonical)
+			}
+		}
 	}
 	return policy, nil
 }

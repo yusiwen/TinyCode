@@ -98,6 +98,7 @@ func (r *run) start(info sessionrun.RunInfo) {
 		"provider":     info.Provider,
 		"mode":         info.Mode,
 		"project_root": info.ProjectRoot,
+		"grants":       info.Grants,
 	})
 	close(r.started)
 }

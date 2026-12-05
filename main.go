@@ -483,7 +483,8 @@ func newRootCmd() *cobra.Command {
 func newServeCmd() *cobra.Command {
 	var listen string
 	var port int
-	var tokenFile string
+	var tokenFile, clientsFile, tlsCert, tlsKey, auditLog string
+	var grantRoots []string
 	var sessionDir, model, apiKey, baseURL, logLevel string
 
 	cmd := &cobra.Command{
@@ -531,19 +532,33 @@ func newServeCmd() *cobra.Command {
 				return err
 			}
 
-			token, tokenPath, err := resolveServeToken(tokenFile, cfg.SessionDir)
+			clients, clientsPath, tokenPath, err := resolveServeClients(clientsFile, tokenFile, cfg.SessionDir)
 			if err != nil {
 				return err
 			}
-			addr, err := serve.ListenAddress(listen, port)
+			addr, err := serve.ResolveListen(serve.Exposure{
+				Host:        listen,
+				Port:        port,
+				TLSCert:     tlsCert,
+				TLSKey:      tlsKey,
+				ClientsFile: clientsFile,
+			})
 			if err != nil {
 				return err
+			}
+			if auditLog == "" {
+				auditLog = serve.DefaultAuditPath(cfg.SessionDir)
 			}
 
 			srv, err := serve.New(serve.Config{
-				Version:  Version,
-				Token:    token,
-				Sessions: session.NewStore(cfg.SessionDir),
+				Version:     Version,
+				Clients:     clients,
+				ClientsFile: clientsPath,
+				TLSCert:     tlsCert,
+				TLSKey:      tlsKey,
+				AuditPath:   auditLog,
+				GrantRoots:  grantRoots,
+				Sessions:    session.NewStore(cfg.SessionDir),
 				// One run at a time in v1, and sessionrun rebuilds the history
 				// per run, so one agent serves them all.
 				NewAgent: func() *agent.Agent { return built.Agent },
@@ -557,7 +572,15 @@ func newServeCmd() *cobra.Command {
 			if err != nil {
 				return fmt.Errorf("serve: listen %s: %w", addr, err)
 			}
-			fmt.Printf("TinyCode service on http://%s (token file: %s)\n", ln.Addr(), tokenPath)
+			scheme := "http"
+			if tlsCert != "" {
+				scheme = "https"
+			}
+			where := "token file: " + tokenPath
+			if clientsPath != "" {
+				where = "clients file: " + clientsPath
+			}
+			fmt.Printf("TinyCode service on %s://%s (%s, audit: %s)\n", scheme, ln.Addr(), where, auditLog)
 
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
@@ -566,7 +589,12 @@ func newServeCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&listen, "listen", "127.0.0.1", "address to bind; loopback only until the deferred remote slice")
 	cmd.Flags().IntVar(&port, "port", 7707, "port to bind (0 picks an ephemeral one)")
-	cmd.Flags().StringVar(&tokenFile, "token-file", "", "read the bearer token from this file instead of generating one")
+	cmd.Flags().StringVar(&tokenFile, "token-file", "", "read the bearer token from this file instead of generating one (loopback single client)")
+	cmd.Flags().StringVar(&clientsFile, "clients-file", "", "named clients with scopes; required off loopback and re-read on change")
+	cmd.Flags().StringVar(&tlsCert, "tls-cert", "", "TLS certificate for the listener (required off loopback)")
+	cmd.Flags().StringVar(&tlsKey, "tls-key", "", "TLS key for the listener (required off loopback)")
+	cmd.Flags().StringVar(&auditLog, "audit-log", "", "append-only JSONL audit log (default: beside the token file)")
+	cmd.Flags().StringArrayVar(&grantRoots, "grant-root", nil, "a directory a request may add to one run's writable roots (repeatable)")
 	cmd.Flags().StringVar(&sessionDir, "session-dir", "", "session directory")
 	cmd.Flags().StringVar(&model, "model", "", "model name")
 	cmd.Flags().StringVar(&apiKey, "api-key", "", "API key")
@@ -575,24 +603,36 @@ func newServeCmd() *cobra.Command {
 	return cmd
 }
 
-// resolveServeToken returns the bearer token and the path it was printed from:
-// the user's file when one was named, a fresh random token written 0600
-// otherwise. A token that cannot be written fails the start rather than leaving
-// the service open (docs/service-mode.md §2).
-func resolveServeToken(tokenFile, sessionDir string) (string, string, error) {
+// resolveServeClients answers "who may call": the provisioned clients file when
+// one was named (the server re-reads it, so a token can be revoked without a
+// restart), otherwise one loopback client whose token came from --token-file or
+// a fresh random token written 0600. A token that cannot be written fails the
+// start rather than leaving the service open (docs/service-mode.md §2).
+func resolveServeClients(clientsFile, tokenFile, sessionDir string) ([]serve.Client, string, string, error) {
+	if clientsFile != "" {
+		// Fail the start on a malformed file; the server re-reads it later for
+		// revocations.
+		if _, err := serve.LoadClientsFile(clientsFile); err != nil {
+			return nil, "", "", err
+		}
+		return nil, clientsFile, "", nil
+	}
 	if tokenFile != "" {
 		token, err := serve.ReadToken(tokenFile)
-		return token, tokenFile, err
+		if err != nil {
+			return nil, "", "", err
+		}
+		return []serve.Client{{Name: "local", Token: token, Scopes: []string{serve.ScopeAll}}}, "", tokenFile, nil
 	}
 	path := serve.DefaultTokenPath(sessionDir)
 	token, err := serve.Token()
 	if err != nil {
-		return "", "", err
+		return nil, "", "", err
 	}
 	if err := serve.WriteToken(path, token); err != nil {
-		return "", "", err
+		return nil, "", "", err
 	}
-	return token, path, nil
+	return []serve.Client{{Name: "local", Token: token, Scopes: []string{serve.ScopeAll}}}, "", path, nil
 }
 
 // installSandboxBoundary puts the boundary in place for this process: the root

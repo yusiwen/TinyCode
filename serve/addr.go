@@ -1,28 +1,50 @@
 package serve
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"strconv"
 )
 
-// ListenAddress resolves --listen and --port into an address, and refuses
-// anything that is not loopback: until S4 (TLS, per-client tokens, an audit log)
-// the boundary is the interface, and a refusal here is a decision, not a config
-// flag (docs/service-mode.md §1).
-func ListenAddress(host string, port int) (string, error) {
+// Exposure is what --listen asks for.
+type Exposure struct {
+	Host        string
+	Port        int
+	TLSCert     string
+	TLSKey      string
+	ClientsFile string
+}
+
+// ResolveListen validates the exposure and returns the address to bind.
+//
+// Loopback is the default and needs nothing else. Leaving it is the deferred S4
+// decision coming due (issue #418): a non-loopback bind requires TLS and named
+// per-client tokens, so the two facts the audit log needs — an encrypted
+// transport and a client identity — are present before the service is useful.
+// The refusal names what is missing.
+func ResolveListen(e Exposure) (string, error) {
+	host := e.Host
 	if host == "" {
 		host = "127.0.0.1"
 	}
 	ip := net.ParseIP(host)
 	if ip == nil {
-		return "", fmt.Errorf("serve: --listen %q is not an IP address; only 127.0.0.1 or ::1 until the deferred remote slice (S4)", host)
+		return "", fmt.Errorf("serve: --listen %q is not an IP address", host)
+	}
+	if e.Port < 0 || e.Port > 65535 {
+		return "", fmt.Errorf("serve: port %d is outside 0-65535", e.Port)
+	}
+	if (e.TLSCert == "") != (e.TLSKey == "") {
+		return "", errors.New("serve: --tls-cert and --tls-key go together")
 	}
 	if !ip.IsLoopback() {
-		return "", fmt.Errorf("serve: refusing to listen on %q: anything but loopback is deferred to S4 (TLS, per-client tokens, an audit log)", host)
+		if e.TLSCert == "" || e.TLSKey == "" {
+			return "", fmt.Errorf("serve: refusing to listen on %q: TLS is required off loopback (--tls-cert and --tls-key)", host)
+		}
+		if e.ClientsFile == "" {
+			return "", fmt.Errorf("serve: refusing to listen on %q: per-client tokens are required off loopback (--clients-file)", host)
+		}
 	}
-	if port < 0 || port > 65535 {
-		return "", fmt.Errorf("serve: port %d is outside 0-65535", port)
-	}
-	return net.JoinHostPort(host, strconv.Itoa(port)), nil
+	return net.JoinHostPort(host, strconv.Itoa(e.Port)), nil
 }

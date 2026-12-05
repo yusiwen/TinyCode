@@ -21,26 +21,40 @@ work; the HTTP transport is the part that can wait a slice longer.
 
 ## 1. Exposure
 
-- Binds `127.0.0.1` and `::1` only. `--listen` takes an address but exits non-zero for anything that is
-  not loopback, naming the deferred S4 decision; there is no flag that overrides it.
-- `--port` defaults to `7707`; `--port 0` picks an ephemeral port and prints it, which is what tests
-  use.
+- Binds `127.0.0.1` by default; `--port` defaults to `7707` and `--port 0` picks an ephemeral port and
+  prints it.
+- **Leaving loopback is a decision, not a flag** (issue #418). `--listen` accepts another address only
+  with `--tls-cert`/`--tls-key` and `--clients-file`; the refusal names whichever is missing. TLS is not
+  optional off loopback, and neither are named clients: the two facts the audit log needs (an encrypted
+  transport, a client identity) are present before the service is useful.
 - A request carrying an `Origin` header is refused with 403: this is not a browser API, and a page on
-  some other site must not be able to spend a local token it never had.
-- No TLS in v1. Loopback is the boundary; a certificate on a loopback socket buys nothing.
+  some other site must not be able to spend a token it never had. The allowlist is empty in v1; a later
+  browser surface adds entries rather than removing the check (§10).
 
-## 2. The token
+## 2. Tokens and clients
 
-- 32 random bytes, hex-encoded, generated at startup. Written to `<session-dir>/../serve.token`
-  (mode `0600`) through the same temporary-file-and-rename rule the session files use; the **path** is
-  printed, the token never is.
-- `--token-file <path>` supplies one instead (a provisioning script, a container secret); the file is
-  read, not rewritten.
+- The **loopback default** is one client named `local` holding every scope. Its token is 32 random
+  bytes, hex-encoded, written to `<session-dir>/../serve.token` (mode `0600`) through the same
+  temporary-file-and-rename rule the session files use; the **path** is printed, the token never is.
+  `--token-file` supplies one instead (a provisioning script, a container secret).
+- **Off loopback** the clients come from `--clients-file`:
+
+  ```json
+  {"clients": [
+    {"name": "ide", "token": "…", "scopes": ["run:start", "run:read", "run:cancel", "session:read"]}
+  ]}
+  ```
+
+  The scopes are `run:start`, `run:read`, `run:cancel` and `session:read`; `"*"` is all of them. A
+  client without the scope a route needs is refused with 403 `insufficient_scope`.
+- The file is **re-read when it changes**, so a token is revoked — or a client added — without a
+  restart. A file that does not parse keeps the previous set: a half-written file must not become an
+  empty allow-list.
 - Every `/v1` request needs `Authorization: Bearer <token>`, including `/v1/health`: a half-open
-  service answers nothing useful to an unauthenticated caller. A missing or wrong token is 401 with
-  `WWW-Authenticate: Bearer` and creates nothing; the comparison is constant-time.
-- The server refuses to start if it cannot write the token file. Starting without a token because the
-  disk was read-only is the one failure that turns a local service into an open one.
+  service answers nothing useful to an unauthenticated caller. A missing or unknown token is 401 with
+  `WWW-Authenticate: Bearer` and creates nothing; every configured token is compared in constant time.
+- The server refuses to start if it cannot write the token file or read the clients file. Starting
+  without one is the one failure that turns a local service into an open one.
 
 ## 3. Permissions: a caller with no terminal
 
@@ -54,9 +68,13 @@ the policy is chosen in advance and reported:
   as it does after a refused tool call in the TUI.
 - **Persistent grants are not consulted.** `sandbox_allow` decisions live in the user's own file and
   were approved at a terminal; a service caller does not inherit them.
+- **A grant is the operator's decision.** A request may ask for directories in `grants` for that one
+  run; the service refuses any that the operator's `--grant-root` list does not contain (403
+  `grant_refused`), records the accepted grant with the run id, and the run's frozen policy carries it.
+  A caller cannot widen its own boundary.
 - **One root per run.** `project_root` comes from the request (default: the server's working directory)
-  and the boundary is installed for that run; a request cannot widen it, and a second run may not
-  change it under an active one.
+  and the boundary is installed for that run; the grants are the only addition, and a second run may not
+  change either under an active one.
 - Command checks are the structural ones H2 delivered, applied identically; nothing about the service
   weakens them.
 
@@ -68,7 +86,7 @@ All paths are `/v1`; JSON in and out; an unknown path is 404, a wrong method 405
 | Method and path | Body | Success | Refusals |
 | :--- | :--- | :--- | :--- |
 | `GET /v1/health` | — | 200 `{"ok":true,"version":"…"}` | 401 |
-| `POST /v1/runs` | `{"session_id"?, "prompt", "mode"?, "project_root"?, "parts"?}` | 201 `{"run_id","session_id"}` | 400 empty prompt, 401, 409 a run is active, 415 a non-text part |
+| `POST /v1/runs` | `{"session_id"?, "prompt", "mode"?, "project_root"?, "grants"?, "parts"?}` | 201 `{"run_id","session_id"}` | 400 empty prompt, 401, 403 a grant outside the operator roots, 409 a run is active, 415 a non-text part |
 | `GET /v1/runs/{id}/events` | — | 200 `text/event-stream` | 401, 404 |
 | `POST /v1/runs/{id}/cancel` | — | 202 `{"cancelled":true}` | 401, 404, 409 already finished |
 | `GET /v1/sessions` | — | 200 `{"sessions":[{id,title,message_count,parent_session,fork_at,updated_at}],"next":null}` | 401 |
@@ -97,7 +115,7 @@ data: {"v":1,"run_id":"run-3f2a9c11","seq":7,"ts":"2026-11-30T10:00:00Z","type":
 
 | Event | Payload besides the envelope |
 | :--- | :--- |
-| `run.start` | `session_id`, `model`, `provider`, `mode`, `project_root` |
+| `run.start` | `session_id`, `model`, `provider`, `mode`, `project_root`, `grants` |
 | `reasoning.delta` | `text` |
 | `text.delta` | `text` |
 | `tool.call` | `call_id`, `name` |
@@ -199,16 +217,20 @@ v1 is the small set of §9, but every one of them has to be a *setting on a seam
 hard-coded behaviour: the later change must be an addition to both the wire and the code. The rule for
 each seam is the same — **v1 already carries the identifier or the interface the v2 change needs**.
 
-- **Exposure (decision 1).** One `resolveListen(addr)` answers with the addresses to bind or the reason
-  not to; v1's policy is loopback-only and the refusal names S4. The `Origin` check is an allowlist
-  that is empty in v1, so a browser surface later adds entries instead of replacing the check. A second
-  instance passes `--token-file` rather than sharing `serve.token`, so no locking and no path
+- **Exposure (decision 1).** One `ResolveListen` answers with the address to bind or the reason not to;
+  its policy admits loopback freely and off loopback only with TLS and named clients, so the remote
+  slice added a rule rather than a second code path. The `Origin` check is an allowlist that is empty in
+  v1, so a browser surface later adds entries instead of replacing the check. A second instance passes
+  `--token-file` or `--clients-file` rather than sharing `serve.token`, so no locking and no path
   derivation is invented later.
-- **Authentication (decision 2).** An `Authenticator` returns a `Caller` for a request; the v1
-  implementation compares one static token in constant time and returns the single local caller.
-  Handlers read the `Caller` from the request context and never the `Authorization` header, so
-  per-client tokens, scopes and an audit log are a second implementation plus a field — not a pass over
+- **Authentication (decision 2).** An `Authenticator` returns a `Caller`; the implementation compares
+  every configured client's token in constant time and the handlers read the `Caller` from the request
+  context, never the `Authorization` header. That is why S4's per-client tokens, scopes, the audit log
+  and reload-without-restart were an addition to the client set plus the middleware — not a pass over
   every handler. The scheme stays `Bearer`.
+- **Audit (decision 2, S4).** One `record` seam writes the append-only JSONL log; the command always
+  gives it a path. Every refusal (auth, origin, scope, grant) is an entry, and so is every accepted
+  request and run action, so a later audit surface reads the same file rather than a second record.
 - **Permissions (decisions 3 and 4).** The run asks a `PermissionPolicy`, the same seam the TUI's
   dialog sits on, and v1's implementation never asks: it denies, reports and continues. `tool.result`
   carries `status` (`ok`/`error`/`denied`) plus a stable `reason_code`, so an approval queue adds a
@@ -238,10 +260,11 @@ Two shapes would otherwise have to break, so they are settled now:
   run-ending vocabulary stays `stop_reason`. The code is for programs and the message for people;
   neither is prose a client has to parse.
 
-What v1 deliberately does **not** promise: that a run survives a server restart, that an event stream
-is complete, that a token can be revoked without a restart, or that the service is reachable from
-another machine. Those are S4's subjects, and promising them now is the rewrite this section exists to
-avoid.
+What the service deliberately does **not** promise: that a run survives a server restart, or that an
+event stream is complete (the journal is in memory, and a reconnect starts at the current end). A token
+*can* be revoked without a restart (the clients file is re-read) and the service *can* be reached from
+another machine with TLS and a clients file — those were S4's subjects and are now implemented, so
+promising them is no longer a rewrite risk.
 
 ## 11. Failure modes the tests must cover
 
@@ -255,6 +278,13 @@ avoid.
 - A second process flushing a loaded session → the named `session changed on disk` error, and the
   first process's transcript intact.
 - A second stream of one run starts at the current end, not at `seq` 1; the first starts at `seq` 1.
+- A non-loopback `--listen` without TLS, or without a clients file → exit non-zero naming what is
+  missing.
+- A plaintext request to the TLS listener → not served; a request with an unknown or revoked token →
+  401, and the refusal is in the audit log.
+- A client without the route's scope → 403 `insufficient_scope`; a grant outside the operator's
+  `--grant-root` list → 403 `grant_refused`, recorded, and no run starts.
+- A clients file that stops parsing → the previous client set stays in force.
 - A body with a non-text `parts` element → 415, and no run or session is created.
 - A request carrying `Last-Event-ID` → served normally, the header ignored (reserved for §10).
 
@@ -307,3 +337,28 @@ curl -s -H "Authorization: Bearer $TOKEN" "http://127.0.0.1:7707/v1/sessions/API
 
 One run at a time in v1: a second `POST /v1/runs` is `409` with the active `run_id`. A resumed session that
 another process is writing is refused by the session store (`session changed on disk`, §6).
+
+### Off loopback
+
+A listener that is not loopback needs TLS and a clients file, and the operator names the directories a
+request may ask to add for one run:
+
+```bash
+tinycode serve --listen 0.0.0.0 --port 7707 \
+  --tls-cert /etc/tinycode/cert.pem --tls-key /etc/tinycode/key.pem \
+  --clients-file /etc/tinycode/clients.json \
+  --grant-root /srv/shared
+# TinyCode service on https://0.0.0.0:7707 (clients file: …, audit: ~/.tinycode/serve.audit.jsonl)
+
+curl --cacert /etc/tinycode/cert.pem -H "Authorization: Bearer $IDE_TOKEN" \
+     https://host.example:7707/v1/health
+
+curl --cacert /etc/tinycode/cert.pem -H "Authorization: Bearer $IDE_TOKEN" \
+     -H 'Content-Type: application/json' \
+     -d '{"prompt":"…","project_root":"/repo","grants":["/srv/shared/assets"]}' \
+     https://host.example:7707/v1/runs
+```
+
+`clients.json` is the provisioned list of §2; rewriting it revokes or adds a client without a restart. Every
+request and refusal, and every run start, cancel and end, is appended to the audit log under the name of the
+client that asked — `/etc/tinycode` and the audit file are the operator’s to protect.
