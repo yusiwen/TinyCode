@@ -230,8 +230,16 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	return err
 }
 
-// Close stops every run the service owns.
-func (s *Server) Close() { s.cancelAll() }
+// Close stops every run the service owns and closes the audit log. It is what a
+// caller needs before removing the directory those files live in.
+func (s *Server) Close() {
+	s.cancelAll()
+	if s.audit != nil {
+		if err := s.audit.Close(); err != nil {
+			tlog.Warn("serve", "audit_close", "err", err)
+		}
+	}
+}
 
 // Wait blocks until the run in flight, if any, has finished, bounded by ctx. It
 // is what a caller needs before removing the directory the run was writing its

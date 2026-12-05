@@ -52,16 +52,28 @@ func (a *auditLog) record(fields map[string]any) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.file == nil {
+		// Closed by shutdown; a late entry is dropped rather than reviving the
+		// handle.
+		return fmt.Errorf("serve: audit log is closed")
+	}
 	if _, err := a.file.Write(append(raw, '\n')); err != nil {
 		return fmt.Errorf("serve: write audit entry: %w", err)
 	}
 	return nil
 }
 
+// Close is idempotent: the command closes it on the way out, and a run that
+// finishes during shutdown may still try to record.
 func (a *auditLog) Close() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.file.Close()
+	if a.file == nil {
+		return nil
+	}
+	err := a.file.Close()
+	a.file = nil
+	return err
 }
 
 // DefaultAuditPath is the audit log's home beside the configuration, the same
