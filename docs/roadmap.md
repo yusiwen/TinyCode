@@ -866,15 +866,17 @@ pinned to the tree of the day each was filed.
 
 - **Picked up**: [#385](https://github.com/yusiwen/TinyCode/issues/385) — S1 (the headless run seam,
   `sessionrun`), S2 (`serve`: health, start, events, cancel, the token and the loopback refusal), S3 (the
-  session endpoints, and the walkthrough in [service-mode.md](service-mode.md) §12).
-  **Delivered 2026-12-04** (#413, #416, #417): `tinycode serve` runs one session at a time behind a
-  bearer token on loopback, streams a run as SSE with monotonic `seq` and E4's stop reason, cancels on a
+  session endpoints, and the walkthrough in [service-mode.md](service-mode.md) §12), S4 (TLS, per-client
+  tokens with scopes, the audit log and the per-run grants, [#418](https://github.com/yusiwen/TinyCode/issues/418)).
+  **Delivered 2026-12-05** (#413, #416, #417, #418): `tinycode serve` runs one session at a time behind
+  a bearer token, streams a run as SSE with monotonic `seq` and E4's stop reason, cancels on a
   disconnect, and lists or reads the store. The agent comes from the same `internal/compose` the TUI
-  uses, and the per-run boundary is frozen onto the run's context. Gates: `serve/server_test.go`,
-  `sessionrun/session_test.go` and the `failover-counted` scenario. Boundaries: S4 (TLS, per-client
-  tokens, an audit log, an answer for permissions away from the terminal) is deferred by name and
-  tracked in [#418](https://github.com/yusiwen/TinyCode/issues/418); the event journal is in memory,
-  `usage` carries no cost, and the session list is unpaginated (`next` is reserved).
+  uses, and the per-run boundary is frozen onto the run's context. Off loopback the listener requires
+  TLS and a clients file, the file is re-read so a token can be revoked without a restart, every request
+  and run action is audited under the client's name, and a run's extra writable roots come from the
+  operator's `--grant-root` list. Gates: `serve/server_test.go`, `serve/remote_test.go`,
+  `sessionrun/session_test.go` and the `failover-counted` scenario. Boundaries: the event journal is in
+  memory, `usage` carries no cost, and the session list is unpaginated (`next` is reserved).
 - **Filed**: [#385](https://github.com/yusiwen/TinyCode/issues/385) — 2026-11-30. The design — exposure,
   the token, the permission policy for a caller with no terminal, the HTTP surface and the event
   contract — is recorded in [service-mode.md](service-mode.md); its §9 decisions were confirmed on

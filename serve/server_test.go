@@ -30,14 +30,21 @@ type harness struct {
 	srv   *Server
 	store *session.Store
 	ts    *httptest.Server
+	token string
 }
 
 func newHarness(t *testing.T, provider agent.LLMProvider, tools ...agent.Tool) *harness {
+	return newHarnessWith(t, testToken, provider, nil, tools...)
+}
+
+// newHarnessWith builds a service with a custom token and an optional tweak of
+// the configuration, for the tests that need clients, scopes or an audit log.
+func newHarnessWith(t *testing.T, token string, provider agent.LLMProvider, tweak func(*Config), tools ...agent.Tool) *harness {
 	t.Helper()
 	store := session.NewStore(t.TempDir())
-	srv, err := New(Config{
+	cfg := Config{
 		Version:  "test",
-		Token:    testToken,
+		Token:    token,
 		Sessions: store,
 		NewAgent: func() *agent.Agent {
 			ag := agent.New(provider)
@@ -48,7 +55,11 @@ func newHarness(t *testing.T, provider agent.LLMProvider, tools ...agent.Tool) *
 			return ag
 		},
 		Ping: 50 * time.Millisecond,
-	})
+	}
+	if tweak != nil {
+		tweak(&cfg)
+	}
+	srv, err := New(cfg)
 	if err != nil {
 		t.Fatalf("new server: %v", err)
 	}
@@ -64,7 +75,16 @@ func newHarness(t *testing.T, provider agent.LLMProvider, tools ...agent.Tool) *
 			t.Errorf("wait for the run in flight: %v", err)
 		}
 	})
-	return &harness{t: t, srv: srv, store: store, ts: ts}
+	return &harness{t: t, srv: srv, store: store, ts: ts, token: token}
+}
+
+// doAs is do with another client's token.
+func (h *harness) doAs(token, method, path string, body any) *http.Response {
+	h.t.Helper()
+	previous := h.token
+	h.token = token
+	defer func() { h.token = previous }()
+	return h.do(method, path, body)
 }
 
 // do makes one authenticated request and returns the response.
@@ -87,7 +107,7 @@ func (h *harness) do(method, path string, body any, opts ...func(*http.Request))
 	if err != nil {
 		h.t.Fatalf("new request: %v", err)
 	}
-	req.Header.Set("Authorization", "Bearer "+testToken)
+	req.Header.Set("Authorization", "Bearer "+h.token)
 	req.Header.Set("Content-Type", "application/json")
 	for _, opt := range opts {
 		opt(req)
@@ -516,19 +536,36 @@ func readAll(t *testing.T, resp *http.Response) string {
 	return string(raw)
 }
 
-func TestListenAddressRefusesNonLoopback(t *testing.T) {
-	if _, err := ListenAddress("0.0.0.0", 7707); err == nil {
-		t.Fatal("a wildcard listen was accepted")
+func TestResolveListenRequiresTLSAndClientsOffLoopback(t *testing.T) {
+	// Off loopback without TLS is refused, and the message names what is missing.
+	_, err := ResolveListen(Exposure{Host: "0.0.0.0", Port: 7707})
+	if err == nil || !strings.Contains(err.Error(), "TLS") {
+		t.Fatalf("a wildcard listen without TLS: err = %v, want it to name TLS", err)
 	}
-	if _, err := ListenAddress("192.168.1.10", 7707); err == nil {
-		t.Fatal("a LAN address was accepted")
+	// TLS alone is not enough: the audit log needs a client identity.
+	_, err = ResolveListen(Exposure{Host: "0.0.0.0", Port: 7707, TLSCert: "cert.pem", TLSKey: "key.pem"})
+	if err == nil || !strings.Contains(err.Error(), "per-client") {
+		t.Fatalf("a wildcard listen without clients: err = %v, want it to name per-client tokens", err)
 	}
-	if _, err := ListenAddress("localhost", 7707); err == nil {
-		t.Fatal("a host name was accepted; the design names two addresses")
+	if _, err := ResolveListen(Exposure{
+		Host: "0.0.0.0", Port: 7707, TLSCert: "cert.pem", TLSKey: "key.pem", ClientsFile: "clients.json",
+	}); err != nil {
+		t.Fatalf("a fully configured remote listen: %v", err)
 	}
-	got, err := ListenAddress("::1", 0)
+
+	if _, err := ResolveListen(Exposure{Host: "localhost", Port: 7707}); err == nil {
+		t.Fatal("a host name was accepted; the design names addresses")
+	}
+	if _, err := ResolveListen(Exposure{Host: "192.168.1.10", Port: 7707, TLSCert: "c", TLSKey: "k", ClientsFile: "f"}); err != nil {
+		t.Fatalf("a LAN address with TLS and clients should resolve: %v", err)
+	}
+	got, err := ResolveListen(Exposure{Host: "::1", Port: 0})
 	if err != nil || got != "[::1]:0" {
-		t.Fatalf("ListenAddress(::1, 0) = %q, %v", got, err)
+		t.Fatalf("ResolveListen(::1, 0) = %q, %v", got, err)
+	}
+	// A half-provided key pair is refused everywhere.
+	if _, err := ResolveListen(Exposure{Host: "127.0.0.1", Port: 0, TLSCert: "cert.pem"}); err == nil {
+		t.Fatal("a certificate without a key was accepted")
 	}
 }
 

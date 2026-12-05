@@ -1162,3 +1162,65 @@ func TestAPlainArgumentIsStillAPrompt(t *testing.T) {
 		t.Fatalf("Find(serve) resolved to %q", found.Name())
 	}
 }
+
+// TestResolveServeClients pins who the service lets in: a provisioned clients
+// file wins, a token file is one local client with every scope, and the default
+// mints a fresh 0600 token beside the configuration.
+func TestResolveServeClients(t *testing.T) {
+	dir := t.TempDir()
+
+	clientsPath := filepath.Join(dir, "clients.json")
+	if err := os.WriteFile(clientsPath, []byte(`{"clients":[{"name":"ide","token":"ide-token","scopes":["*"]}]}`), 0o600); err != nil {
+		t.Fatalf("write clients: %v", err)
+	}
+	clients, path, tokenPath, err := resolveServeClients(clientsPath, "", dir)
+	if err != nil {
+		t.Fatalf("clients file: %v", err)
+	}
+	if len(clients) != 0 || path != clientsPath || tokenPath != "" {
+		t.Fatalf("clients file resolved to %d clients, path %q, token %q", len(clients), path, tokenPath)
+	}
+
+	bad := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(bad, []byte("{"), 0o600); err != nil {
+		t.Fatalf("write bad: %v", err)
+	}
+	if _, _, _, err := resolveServeClients(bad, "", dir); err == nil {
+		t.Fatal("a malformed clients file did not fail the start")
+	}
+
+	tokenFile := filepath.Join(dir, "token")
+	if err := os.WriteFile(tokenFile, []byte("supplied-token\n"), 0o600); err != nil {
+		t.Fatalf("write token: %v", err)
+	}
+	clients, path, tokenPath, err = resolveServeClients("", tokenFile, dir)
+	if err != nil {
+		t.Fatalf("token file: %v", err)
+	}
+	if len(clients) != 1 || clients[0].Name != "local" || clients[0].Token != "supplied-token" || tokenPath != tokenFile {
+		t.Fatalf("token file resolved to %+v (path %q, token %q)", clients, path, tokenPath)
+	}
+	if len(clients[0].Scopes) != 1 || clients[0].Scopes[0] != "*" {
+		t.Fatalf("the local client's scopes = %v", clients[0].Scopes)
+	}
+
+	// The default: a fresh token written beside the session directory.
+	sessions := filepath.Join(dir, "sessions")
+	clients, path, tokenPath, err = resolveServeClients("", "", sessions)
+	if err != nil {
+		t.Fatalf("default token: %v", err)
+	}
+	if path != "" || tokenPath != filepath.Join(dir, "serve.token") {
+		t.Fatalf("default token path = %q (clients path %q)", tokenPath, path)
+	}
+	if len(clients) != 1 || len(clients[0].Token) != 64 {
+		t.Fatalf("default client = %+v", clients)
+	}
+	raw, err := os.ReadFile(tokenPath)
+	if err != nil {
+		t.Fatalf("read token: %v", err)
+	}
+	if strings.TrimSpace(string(raw)) != clients[0].Token {
+		t.Fatalf("the written token does not match the client: %q vs %q", strings.TrimSpace(string(raw)), clients[0].Token)
+	}
+}
