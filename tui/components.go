@@ -51,7 +51,14 @@ func (UserComponent) Render(msg chatMessage, sel bool) []CellChunk {
 	if sel {
 		style = SelectionStyle
 	}
-	chunks := []CellChunk{{Text: "> " + msg.Content, Style: style}}
+	prefix := "> "
+	if msg.Steer {
+		// A steering turn is a user message injected into a run in flight, not a
+		// new turn; the transcript says so where the reader meets it
+		// (issue #269).
+		prefix = i18n.T("> [steering] ")
+	}
+	chunks := []CellChunk{{Text: prefix + msg.Content, Style: style}}
 	// An attached picture is named where the words it was sent with are: the
 	// bytes are in the request, and a reader of the transcript needs to know
 	// which ones went with this turn.

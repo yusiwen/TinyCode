@@ -251,7 +251,7 @@ func (m *TuiModel) View() string {
 				switch msg.Role {
 				case "user":
 					field = "user"
-					offset = 2
+					offset = userContentOffset(msg)
 				case "system":
 					field = "system"
 					offset = 4
@@ -821,6 +821,16 @@ func formatDuration(d time.Duration) string {
 	return fmt.Sprintf("%ds", s)
 }
 
+// userContentOffset is the column count of the user prefix before the message
+// text. A steering turn's marker is wider than the plain "> ", and a partial
+// selection maps back to the source text by skipping exactly this many columns.
+func userContentOffset(msg chatMessage) int {
+	if msg.Steer {
+		return runewidth.StringWidth(i18n.T("> [steering] "))
+	}
+	return 2
+}
+
 // buildLineSrcs builds rendered lines and their source mappings from messages.
 func buildLineSrcs(messages []chatMessage, vpWidth int) ([]string, []lineSrc) {
 	var msgLines []string
@@ -833,7 +843,7 @@ func buildLineSrcs(messages []chatMessage, vpWidth int) ([]string, []lineSrc) {
 			rendered := chunksToStrings(uc.Render(msg, false))
 			msgLines = append(msgLines, rendered...)
 			for li := before; li < len(msgLines); li++ {
-				srcs = append(srcs, lineSrc{MsgIdx: i, SourceField: "user", Text: stripANSI(rendered[li-before]), ContentOffset: 2})
+				srcs = append(srcs, lineSrc{MsgIdx: i, SourceField: "user", Text: stripANSI(rendered[li-before]), ContentOffset: userContentOffset(msg)})
 			}
 		case "assistant":
 			before := len(msgLines)

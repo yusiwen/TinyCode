@@ -73,8 +73,11 @@ type modeSwitchMsg struct{}
 
 // chatMessage holds one message in the conversation view.
 type chatMessage struct {
-	Role             string // "user", "assistant"
-	Content          string
+	Role    string // "user", "assistant"
+	Content string
+	// Steer marks a user message typed while a run was streaming and injected
+	// at its next step boundary, rather than starting a new turn (issue #269).
+	Steer            bool
 	ReasoningContent string
 	ReasoningFolded  bool
 	ToolCalls        []ToolCallInfo // in-order tool calls during this message
