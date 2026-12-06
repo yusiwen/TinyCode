@@ -304,6 +304,7 @@ func (m *TuiModel) adoptSession(branch *session.Session) {
 		cm := chatMessage{
 			Role:             sm.Role,
 			Content:          sm.Content,
+			Steer:            sm.Steer,
 			ReasoningContent: sm.ReasoningContent,
 			Images:           sm.Images,
 		}

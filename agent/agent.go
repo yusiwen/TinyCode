@@ -7,6 +7,7 @@ import (
 	"log"
 	"runtime/debug"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -97,6 +98,15 @@ type Agent struct {
 	// runFailures counts, per exact tool call, how many times it has failed in the
 	// run in flight. See callRefused: a fresh prompt is a fresh start.
 	runFailures map[string]int
+
+	// Steering is user input that arrived while the run was in flight
+	// (issue #269). The loop drains it at a step boundary and sends it as a
+	// user message, so the run responds before its next provider call.
+	steerMu sync.Mutex
+	steers  []string
+	// runLive is true from the start of a run until it returns. A Steer with no
+	// run to receive it is refused rather than queued for a later one.
+	runLive bool
 
 	// runSerial counts the runs this Agent has started, from 1. It is the run's
 	// identity for anything that has to tell two runs apart: both begin at step
@@ -384,6 +394,84 @@ func (a *Agent) chatProvider() (LLMProvider, error) {
 	return a.providerFor(a.getRoute())
 }
 
+// Steer queues text for the run in flight. It reports false when there is no
+// run to receive it — before a run starts, after it returns, or for blank text —
+// so a caller can keep the text instead of dropping it.
+//
+// The loop drains the queue at its next step boundary, after the tool results
+// of the step that just ended and before the provider call that follows them
+// (issue #269). A message that arrives after the last drain never reaches this
+// run's model; it is kept in History for the next one.
+func (a *Agent) Steer(text string) bool {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return false
+	}
+	a.steerMu.Lock()
+	defer a.steerMu.Unlock()
+	if !a.runLive {
+		return false
+	}
+	a.steers = append(a.steers, text)
+	return true
+}
+
+// beginSteering opens the queue for one run. It is empty at this point: a
+// finished run flushes whatever it could not deliver.
+func (a *Agent) beginSteering() {
+	a.steerMu.Lock()
+	a.runLive = true
+	a.steers = nil
+	a.steerMu.Unlock()
+}
+
+// drainSteers takes everything queued, in arrival order.
+func (a *Agent) drainSteers() []string {
+	a.steerMu.Lock()
+	defer a.steerMu.Unlock()
+	if len(a.steers) == 0 {
+		return nil
+	}
+	out := a.steers
+	a.steers = nil
+	return out
+}
+
+// finishSteering closes the queue and records whatever no drain consumed.
+//
+// A drained steer is written with the turn (recordTurn). One that arrived after
+// the last provider call has to be kept anyway: it is already a user turn in the
+// transcript, and losing it would make the next run read a conversation the user
+// never had. Drained steers of a run that ended without a recorded turn — an
+// error or a cancellation — are kept the same way.
+func (a *Agent) finishSteering(drained []string, recorded bool) {
+	a.steerMu.Lock()
+	a.runLive = false
+	late := a.steers
+	a.steers = nil
+	a.steerMu.Unlock()
+
+	var kept []string
+	if !recorded {
+		kept = append(kept, drained...)
+	}
+	kept = append(kept, late...)
+	if len(kept) == 0 {
+		return
+	}
+	for _, text := range kept {
+		a.History = append(a.History, types.Message{Role: types.RoleUser, Content: text})
+		if a.SessionStore != nil {
+			a.SessionStore.Append(types.Message{Role: types.RoleUser, Content: text})
+		}
+	}
+	if a.SessionStore != nil {
+		if err := a.SessionStore.Flush(); err != nil {
+			log.Printf("warning: flush session: %v", err)
+		}
+	}
+}
+
 // recordTurn adds one finished turn to the model's multi-turn history and to
 // the session log.
 //
@@ -393,25 +481,34 @@ func (a *Agent) chatProvider() (LLMProvider, error) {
 // (issue #258). The normal final answer goes through the same path so the two
 // cannot drift.
 //
+// steers are the user messages the loop injected during the turn (issue #269).
+// History has no tool calls to place them between, so they follow the prompt and
+// precede the answer: the order the model received them in.
+//
 // History keeps the reasoning the model produced; the session log does not, as
 // it never did. A turn with no assistant text is not recorded: there is nothing
 // a later run could read.
-func (a *Agent) recordTurn(user, assistant, reasoning string, images []types.Image) {
+func (a *Agent) recordTurn(user string, steers []string, assistant, reasoning string, images []types.Image) bool {
 	if assistant == "" {
-		return
+		return false
 	}
-	a.History = append(a.History,
-		types.Message{Role: types.RoleUser, Content: user, Images: images},
-		types.Message{Role: types.RoleAssistant, Content: assistant, ReasoningContent: reasoning},
-	)
+	users := []types.Message{{Role: types.RoleUser, Content: user, Images: images}}
+	for _, text := range steers {
+		users = append(users, types.Message{Role: types.RoleUser, Content: text})
+	}
+	a.History = append(a.History, users...)
+	a.History = append(a.History, types.Message{Role: types.RoleAssistant, Content: assistant, ReasoningContent: reasoning})
 	if a.SessionStore == nil {
-		return
+		return true
 	}
-	a.SessionStore.Append(types.Message{Role: types.RoleUser, Content: user, Images: images})
+	for _, msg := range users {
+		a.SessionStore.Append(msg)
+	}
 	a.SessionStore.Append(types.Message{Role: types.RoleAssistant, Content: assistant})
 	if err := a.SessionStore.Flush(); err != nil {
 		log.Printf("warning: flush session: %v", err)
 	}
+	return true
 }
 
 // runIDSeq numbers runs within this process, so a registry of delegated work can
@@ -457,6 +554,10 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 	}
 	a.runSerial++
 	a.runID = fmt.Sprintf("%s-%d", "run", runIDSeq.Add(1))
+	// The steering queue belongs to this run. It is opened before the first
+	// provider call so text typed while the run is still building its context
+	// reaches the first request (issue #269).
+	a.beginSteering()
 
 	// A run is recorded from its first instant, so the file's duration covers
 	// everything it did — compression included — rather than only the model
@@ -492,6 +593,7 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 		result.Stop = stop
 		result.Steps = outcome.steps
 		a.finishTrajectory(stop, outcome.steps, runStarted, costStart, unknownStart)
+		a.finishSteering(outcome.steers, outcome.steersRecorded)
 	}()
 	// A route is resolved before anything is spent. A pin that names no
 	// configured provider is a configuration error, and the run says so instead
@@ -590,7 +692,7 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 			msg := budgetMessage(which, limit, spent)
 			outcome.stop = trajectoryStopBudget
 			tlog.Info("agent.loop", "budget reached", "budget", which, "limit", limit, "spent", spent, "steps", step)
-			a.recordTurn(prompt, msg, "", images)
+			outcome.steersRecorded = a.recordTurn(prompt, outcome.steers, msg, "", images)
 			return RunResult{Answer: msg}, nil
 		}
 
@@ -651,6 +753,17 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 			messages = compacted
 		}
 
+		// Steering arrives between steps (issue #269). Draining here puts the
+		// message after the tool results of the step that just ended and before
+		// the call that would spend, so it reaches the provider in the request
+		// that follows the one it interrupted. It is recorded with the turn
+		// when the run ends.
+		for _, text := range a.drainSteers() {
+			messages = append(messages, types.Message{Role: types.RoleUser, Content: text})
+			outcome.steers = append(outcome.steers, text)
+			tlog.Info("agent.loop", "steering", "step", step, "chars", len(text))
+		}
+
 		// The step is timed and the first delta captured only when something is
 		// recording: a reader of the #225 invariant is entitled to the clock
 		// being read once per call when no trajectory is being written.
@@ -705,7 +818,7 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 			a.ContentStreamed = true
 			// Save to multi-turn history (skip empty responses)
 			if resp.Content != "" {
-				a.recordTurn(prompt, resp.Content, resp.ReasoningContent, images)
+				outcome.steersRecorded = a.recordTurn(prompt, outcome.steers, resp.Content, resp.ReasoningContent, images)
 			}
 			if a.trajRun != nil {
 				a.trajRun.StepEnd(step, a.now().Sub(stepStarted))
@@ -972,7 +1085,7 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 					a.trajRun.StepEnd(step, a.now().Sub(stepStarted))
 				}
 				a.stepName("[step %d] security block detected, bypassing LLM", step)
-				a.recordTurn(prompt, r.Result, "", images)
+				outcome.steersRecorded = a.recordTurn(prompt, outcome.steers, r.Result, "", images)
 				return RunResult{Answer: r.Result}, nil
 			}
 
@@ -1011,6 +1124,10 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 		Content: fmt.Sprintf("You have reached the maximum step limit (%d steps). No more tool calls are allowed. Please summarize what you have accomplished so far and what remains to be done.", maxSteps),
 	})
 	// Force one more LLM call with no tools available
+	for _, text := range a.drainSteers() {
+		messages = append(messages, types.Message{Role: types.RoleUser, Content: text})
+		outcome.steers = append(outcome.steers, text)
+	}
 	summaryCallbacks := &types.StreamCallbacks{
 		OnReasoningDelta: func(text string) {},
 		OnTextDelta: func(text string) {
@@ -1056,7 +1173,7 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 		return RunResult{}, fmt.Errorf("step limit summary failed: %w", err)
 	}
 	a.recordCall(summaryCallbacks, resp, started, step)
-	a.recordTurn(prompt, resp.Content, resp.ReasoningContent, images)
+	outcome.steersRecorded = a.recordTurn(prompt, outcome.steers, resp.Content, resp.ReasoningContent, images)
 	return RunResult{Answer: resp.Content}, nil
 }
 

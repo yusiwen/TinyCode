@@ -780,6 +780,46 @@ func TestGoalRoundTripsThroughJSON(t *testing.T) {
 	}
 }
 
+// TestGoalGraceAcceptsAnExplicitZero: with steering, a zero-second grace is a
+// real choice (start the round immediately), so "0" and "not set" must not
+// collapse into the same value (issue #269).
+func TestGoalGraceAcceptsAnExplicitZero(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		raw  string
+		want int
+	}{
+		{name: "explicit zero", raw: `{"goal":{"idle_grace_seconds":0}}`, want: 0},
+		{name: "positive", raw: `{"goal":{"idle_grace_seconds":5}}`, want: 5},
+		{name: "absent takes the default", raw: `{"goal":{"max_goal_rounds":10}}`, want: 2},
+		{name: "negative takes the default", raw: `{"goal":{"idle_grace_seconds":-1}}`, want: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var cfg Config
+			if err := json.Unmarshal([]byte(tc.raw), &cfg); err != nil {
+				t.Fatalf("unmarshal: %v", err)
+			}
+			if got := cfg.GoalSettings().IdleGraceSeconds; got != tc.want {
+				t.Errorf("IdleGraceSeconds = %d, want %d", got, tc.want)
+			}
+		})
+	}
+
+	// A zero survives a layer merge and is written back instead of being
+	// dropped as an empty value.
+	merged := merge(DefaultConfig(), Config{Goal: &GoalConfig{IdleGraceSeconds: intPtr(0)}})
+	if got := merged.GoalSettings().IdleGraceSeconds; got != 0 {
+		t.Errorf("a merged explicit zero reads as %d", got)
+	}
+	data, err := json.Marshal(merged)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if !strings.Contains(string(data), `"idle_grace_seconds":0`) {
+		t.Errorf("the marshalled config lost the explicit zero: %s", data)
+	}
+}
+
 // TestGoalSettingsDefaults: a missing section, and a section that sets one field,
 // both land on the shipped defaults for the rest. A guard that disappears because
 // a key was omitted is the failure mode this prevents.

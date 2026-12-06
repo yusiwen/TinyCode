@@ -182,19 +182,20 @@ type BudgetConfig struct {
 // single turn; the token budgets are what bound the money.
 //
 // IdleGraceSeconds is how long the session must stay idle before an automatic
-// round starts. It exists so a human who was already typing gets in first: a run
-// refuses concurrent input, so a round that starts while a draft is open would
-// lock the user out for its whole duration. Zero is not a meaningful value here
-// (it would reintroduce exactly that), and an absent or zero field takes the
-// default.
+// round starts. It used to exist because a run refused concurrent input, so a
+// round that started while a draft was open locked the user out for its whole
+// duration. A run can be steered now (issue #269), so the grace is a preference
+// rather than a guard: an explicit zero starts the round immediately, while an
+// absent or negative value takes the default. The field is a pointer so zero and
+// "not set" mean different things.
 //
 // NoProgressRounds blocks a goal after that many consecutive rounds made no tool
 // call. It is the guard a round cap cannot provide: a model that only narrates
 // would otherwise spend every round of the budget saying nothing.
 type GoalConfig struct {
-	MaxGoalRounds    int `json:"max_goal_rounds,omitempty"`
-	IdleGraceSeconds int `json:"idle_grace_seconds,omitempty"`
-	NoProgressRounds int `json:"no_progress_rounds,omitempty"`
+	MaxGoalRounds    int  `json:"max_goal_rounds,omitempty"`
+	IdleGraceSeconds *int `json:"idle_grace_seconds,omitempty"`
+	NoProgressRounds int  `json:"no_progress_rounds,omitempty"`
 }
 
 // GoalPolicy is the effective continuation policy: the configured values with
@@ -214,6 +215,10 @@ const (
 	defaultNoProgressRounds = 3
 )
 
+// intPtr returns a pointer to v. It is how the fields whose zero is meaningful
+// keep "unset" and "zero" apart in JSON.
+func intPtr(v int) *int { return &v }
+
 // GoalSettings resolves the continuation policy for this configuration.
 func (c Config) GoalSettings() GoalPolicy {
 	policy := GoalPolicy{
@@ -227,8 +232,8 @@ func (c Config) GoalSettings() GoalPolicy {
 	if c.Goal.MaxGoalRounds > 0 {
 		policy.MaxRounds = c.Goal.MaxGoalRounds
 	}
-	if c.Goal.IdleGraceSeconds > 0 {
-		policy.IdleGraceSeconds = c.Goal.IdleGraceSeconds
+	if c.Goal.IdleGraceSeconds != nil && *c.Goal.IdleGraceSeconds >= 0 {
+		policy.IdleGraceSeconds = *c.Goal.IdleGraceSeconds
 	}
 	// Zero would disable the guard; a configured value must be positive, so an
 	// absent or zero field takes the default rather than silently removing it.
@@ -768,7 +773,7 @@ func DefaultConfig() Config {
 		},
 		Goal: &GoalConfig{
 			MaxGoalRounds:    defaultMaxGoalRounds,
-			IdleGraceSeconds: defaultIdleGraceSeconds,
+			IdleGraceSeconds: intPtr(defaultIdleGraceSeconds),
 			NoProgressRounds: defaultNoProgressRounds,
 		},
 		SessionDir:           filepath.Join(home, ".tinycode", "sessions"),
@@ -938,7 +943,7 @@ func merge(dst, src Config) Config {
 		if src.Goal.MaxGoalRounds > 0 {
 			dst.Goal.MaxGoalRounds = src.Goal.MaxGoalRounds
 		}
-		if src.Goal.IdleGraceSeconds > 0 {
+		if src.Goal.IdleGraceSeconds != nil && *src.Goal.IdleGraceSeconds >= 0 {
 			dst.Goal.IdleGraceSeconds = src.Goal.IdleGraceSeconds
 		}
 		if src.Goal.NoProgressRounds > 0 {

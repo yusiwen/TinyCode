@@ -11,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/yusiwen/tinycode/agent"
 	"github.com/yusiwen/tinycode/config"
+	"github.com/yusiwen/tinycode/i18n"
 	"github.com/yusiwen/tinycode/session"
 	"github.com/yusiwen/tinycode/tool"
 	"github.com/yusiwen/tinycode/types"
@@ -111,9 +112,11 @@ func TestInterruptCancelsRunContext(t *testing.T) {
 	}
 }
 
-// TestSecondSubmitDoesNotStartConcurrentRun verifies that submitting again
-// while a run is active neither starts a second run nor appends messages.
-func TestSecondSubmitDoesNotStartConcurrentRun(t *testing.T) {
+// TestSecondSubmitSteersTheRun verifies that submitting again while a run is
+// active never starts a second run: a raw ChatMsg stays refused, a plain line of
+// text is queued for the run's next step, and a slash command is refused with
+// its reason (issue #269).
+func TestSecondSubmitSteersTheRun(t *testing.T) {
 	started := make(chan struct{}, 1)
 	var calls int32
 	provider := &agent.MockProvider{ChatFunc: func(ctx context.Context, req types.ChatRequest) (*types.ChatResponse, error) {
@@ -146,8 +149,8 @@ func TestSecondSubmitDoesNotStartConcurrentRun(t *testing.T) {
 		t.Errorf("expected no new messages for a refused submit, got %d (was %d)", len(m.messages), msgCount)
 	}
 
-	// Enter is also refused while the run is active — and visibly (issue #119):
-	// the text stays in the input box and the status line names the reason.
+	// Enter with text now steers the run: the text leaves the box, joins the
+	// transcript as a steering turn, and the run is told at its next step.
 	// The status the raw ChatMsg refusal left behind is cleared first, so this
 	// assertion is about the Enter path and cannot pass on the earlier message.
 	m.statusMsg = ""
@@ -156,17 +159,36 @@ func TestSecondSubmitDoesNotStartConcurrentRun(t *testing.T) {
 	if got := atomic.LoadInt32(&calls); got != 1 {
 		t.Errorf("expected one provider call after Enter, got %d", got)
 	}
-	if len(m.messages) != msgCount {
-		t.Errorf("expected no new messages after Enter, got %d", len(m.messages))
+	if len(m.messages) != msgCount+1 {
+		t.Fatalf("expected one steering message after Enter, got %d (was %d)", len(m.messages), msgCount)
 	}
-	if got := m.input.Value(); got != "third" {
-		t.Errorf("the refused text must stay in the input box, got %q", got)
+	steer := m.messages[len(m.messages)-1]
+	if steer.Role != "user" || !steer.Steer || steer.Content != "third" {
+		t.Errorf("the steering turn = %+v, want a user message marked Steer with %q", steer, "third")
+	}
+	if got := m.input.Value(); got != "" {
+		t.Errorf("the accepted text must leave the input box, got %q", got)
+	}
+	if want := i18n.T("⤵ steering queued for the next step"); m.statusMsg != want {
+		t.Errorf("statusMsg = %q, want %q", m.statusMsg, want)
+	}
+	if frame := stripANSIView(m.View()); !strings.Contains(frame, i18n.T("> [steering] ")+"third") {
+		t.Errorf("the frame does not show the steering turn:\n%s", frame)
+	}
+
+	// A slash command is not steering text: it stays in the box and the refusal
+	// names its reason.
+	m.statusMsg = ""
+	m.input.SetValue("/exit")
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	if len(m.messages) != msgCount+1 {
+		t.Errorf("a command submitted during a run became a message: %d (want %d)", len(m.messages), msgCount+1)
+	}
+	if got := m.input.Value(); got != "/exit" {
+		t.Errorf("the refused command must stay in the input box, got %q", got)
 	}
 	if m.statusMsg != runInProgressStatus() {
 		t.Errorf("the refusal must name its reason: statusMsg = %q, want %q", m.statusMsg, runInProgressStatus())
-	}
-	if frame := stripANSIView(m.View()); !strings.Contains(frame, runInProgressStatus()) {
-		t.Errorf("the frame does not show the refusal reason %q", runInProgressStatus())
 	}
 
 	// Clean up: cancel and let the run finish so no goroutine leaks.

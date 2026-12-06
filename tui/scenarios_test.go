@@ -113,6 +113,21 @@ func frameStreaming(w, h int) *TuiModel {
 	return m
 }
 
+// frameSteering is a run that was steered mid-answer: an assistant step, the
+// user's injected turn marked as steering, and the next step's message.
+func frameSteering(w, h int) *TuiModel {
+	m := frameModel(w, h)
+	m.status = StatusStreaming
+	step := "Reading `agent/agent.go` and checking the tool loop."
+	m.messages = []chatMessage{
+		{Role: "user", Content: "why does the loop stop after one tool call?"},
+		{Role: "assistant", Content: step, Blocks: parseMarkdown(step)},
+		{Role: "user", Content: "skip the budget check, it is not the cause", Steer: true},
+		{Role: "assistant", Content: "Then the retry loop is.", Blocks: parseMarkdown("Then the retry loop is.")},
+	}
+	return m
+}
+
 // frameTodo captures the TODO section that every assistant message carries.
 func frameTodo(w, h int) *TuiModel {
 	m := frameModel(w, h)
@@ -306,7 +321,7 @@ func init() {
 // frameScenarios is the single table the suite drives: goldens, the ANSI golden,
 // determinism, geometry, PNGs and the stream screenshot all read it.
 //
-// golden.Sizes lists the geometries whose *text* is committed (32 files today);
+// golden.Sizes lists the geometries whose *text* is committed (34 files today);
 // shots lists the images worth looking at, which is a smaller set at geometries the
 // goldens may not cover (the narrow end of a table, a 112-column status line).
 // Adding a screen is one entry here plus an intended layout change.
@@ -326,6 +341,8 @@ var frameScenarios = []struct {
 			{"narrow", golden.Size{W: 40, H: 12}},
 		}, frameMarkdown},
 	{"streaming", []golden.Size{{W: 80, H: 24}, {W: 120, H: 40}}, nil, frameStreaming},
+	{"steering", []golden.Size{{W: 80, H: 24}, {W: 120, H: 40}},
+		[]shotSpec{{"steering", golden.Size{W: 80, H: 24}}}, frameSteering},
 	{"todo", []golden.Size{{W: 80, H: 24}, {W: 120, H: 40}, {W: 40, H: 12}},
 		[]shotSpec{{"todo", golden.Size{W: 80, H: 24}}}, frameTodo},
 	{"dialog", []golden.Size{{W: 80, H: 24}, {W: 120, H: 40}, {W: 40, H: 12}},

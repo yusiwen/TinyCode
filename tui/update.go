@@ -258,6 +258,12 @@ func (m *TuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// Auto-show permission dialog when sandbox blocks a path
 		if tool.HasPendingPermission() && !m.dialogMode {
 			m.checkPermissionDialog()
+			if m.dialogMode {
+				// The key that revealed the dialog belongs to it, not to the
+				// input box. A permission request blocks the loop, so nothing
+				// may be queued behind it (issue #269).
+				return m, nil
+			}
 		}
 
 		// Escape → exit history browsing
@@ -308,6 +314,7 @@ func (m *TuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 		// Enter → submit
 		if msg.Type == tea.KeyEnter && !msg.Alt {
+			text := strings.TrimSpace(m.input.Value())
 			// A compression owns Agent.History; submitting here would lose the
 			// typed text to a refusal further down, so keep it in the input box.
 			if m.compressIsActive() {
@@ -315,15 +322,34 @@ func (m *TuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.autoScroll()
 				return m, nil
 			}
-			if m.status != StatusStreaming && !m.runIsActive() && strings.TrimSpace(m.input.Value()) != "" {
+			if text == "" {
+				// Nothing to submit; the textarea handles the key.
+			} else if m.status != StatusStreaming && !m.runIsActive() {
 				return m.submitInput()
-			}
-			// The refusal is deliberate — a second run must not start — but it
-			// must not be silent either: the text stays in the input box and the
-			// status line says why nothing happened (issue #119). Without this the
-			// screen was indistinguishable from a command the user had not
-			// submitted yet, which is exactly how a dropped /exit read.
-			if strings.TrimSpace(m.input.Value()) != "" {
+			} else if m.runIsActive() && !m.runAlreadyInterrupted() && !strings.HasPrefix(text, "/") {
+				// A run is streaming: Enter steers it instead of being refused
+				// (issue #269). The text only leaves the box once the run has
+				// accepted it, so a run that ended between the check and the call
+				// cannot silently swallow it.
+				if m.agent != nil && m.agent.Steer(text) {
+					m.queueSteer(text)
+					return m, nil
+				}
+				m.ShowStatus(i18n.T("The run has ended; send the message again"))
+				m.autoScroll()
+				return m, nil
+			} else if m.runIsActive() && m.runAlreadyInterrupted() {
+				// The run is unwinding after Ctrl+C: a message queued now would
+				// never reach the model.
+				m.ShowStatus(i18n.T("⏹ Interrupting..."))
+				m.autoScroll()
+				return m, nil
+			} else {
+				// A slash command cannot become a steering message, and a run
+				// that is not streaming but still owns the session refuses a
+				// second one. The refusal is deliberate but must not be silent:
+				// the text stays in the box and the status line says why
+				// (issue #119).
 				m.ShowStatus(runInProgressStatus())
 				m.autoScroll()
 				return m, nil
@@ -1027,6 +1053,7 @@ func (m *TuiModel) persistSession() {
 		s.Append(types.Message{
 			Role:             chatMsg.Role,
 			Content:          chatMsg.Content,
+			Steer:            chatMsg.Steer,
 			ReasoningContent: chatMsg.ReasoningContent,
 			Pinned:           chatMsg.Pinned,
 			Images:           chatMsg.Images,
@@ -1179,6 +1206,39 @@ func (m *TuiModel) submitInput() (tea.Model, tea.Cmd) {
 		return m.handleCommand(text)
 	}
 	return m, func() tea.Msg { return ChatMsg{Text: text} }
+}
+
+// queueSteer records a message the run accepted for its next step. It is
+// submitted like any other input — it joins the input history and leaves the
+// box — but it does not start a turn: the run's assistant message is still
+// streaming, so the steering turn is appended after it.
+//
+// Appending to m.messages can move the slice, and curAssistant points into it.
+// The index is taken before the append and the pointer re-based afterwards, or
+// the deltas that follow would land in the old array and never be rendered.
+func (m *TuiModel) queueSteer(text string) {
+	if len(m.inputHistory) == 0 || m.inputHistory[len(m.inputHistory)-1] != text {
+		m.inputHistory = append(m.inputHistory, text)
+	}
+	m.historyPos = -1
+	m.historyDraft = ""
+	m.lastInput = text
+	m.input.Reset()
+	m.adjustInputHeight()
+
+	cur := -1
+	for i := range m.messages {
+		if &m.messages[i] == m.curAssistant {
+			cur = i
+			break
+		}
+	}
+	m.messages = append(m.messages, chatMessage{Role: "user", Content: text, Steer: true})
+	if cur >= 0 {
+		m.curAssistant = &m.messages[cur]
+	}
+	m.ShowStatus(i18n.T("⤵ steering queued for the next step"))
+	m.autoScroll()
 }
 
 func (m *TuiModel) handleCommand(cmd string) (tea.Model, tea.Cmd) {

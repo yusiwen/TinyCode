@@ -68,15 +68,6 @@ func TestDecide(t *testing.T) {
 			state:    State{Idle: true, Dialog: true},
 			reasonIn: "dialog",
 		},
-		{
-			name: "the human is typing", goal: func() *Goal { return testGoal() }, armed: true,
-			state:    State{Idle: true, Input: "half a thought"},
-			reasonIn: "input box",
-		},
-		{
-			name: "whitespace in the input box is not typing", goal: func() *Goal { return testGoal() }, armed: true,
-			state: State{Idle: true, Input: "   \n"}, cont: true,
-		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

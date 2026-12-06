@@ -1,7 +1,5 @@
 package goal
 
-import "strings"
-
 // State is what the continuation driver needs to know about the interface. It is
 // passed in, so the decision is a pure function: the TUI builds it from its own
 // fields, and the test builds it from a table.
@@ -14,9 +12,6 @@ type State struct {
 	Compressing bool
 	// Dialog is true while a permission or confirmation dialog is open.
 	Dialog bool
-	// Input is the text currently in the input box. Anything non-blank means a
-	// human is composing a message, and human work wins.
-	Input string
 }
 
 // Decision is what the driver may do at one moment.
@@ -46,8 +41,6 @@ func Decide(g *Goal, armed bool, s State) Decision {
 		return Decision{Reason: "compression is in progress"}
 	case s.Dialog:
 		return Decision{Reason: "a dialog is open"}
-	case strings.TrimSpace(s.Input) != "":
-		return Decision{Reason: "the input box is not empty"}
 	}
 	return Decision{Continue: true}
 }

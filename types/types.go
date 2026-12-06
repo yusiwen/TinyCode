@@ -35,6 +35,11 @@ type Message struct {
 	// session file with the message it protects, so a resumed conversation
 	// still honours it (roadmap B5).
 	Pinned bool `json:"pinned,omitempty"`
+	// Steer marks a user message that was typed while the run was streaming
+	// and injected at the next step boundary rather than starting a new turn
+	// (issue #269). It changes only how the transcript presents the message;
+	// the model sees an ordinary user message.
+	Steer bool `json:"steer,omitempty"`
 	// Images are the pictures attached to a user message (roadmap D1). They
 	// travel with the message into the request, into the session file and back
 	// on resume; a provider serializes them as its own content block.

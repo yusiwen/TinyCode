@@ -37,8 +37,9 @@ grep -Ec '^[|] [A-H][0-9] [|] .* [|] (Delivered —|Refuted|In progress|Not star
 **Open work**: H4's S1 is delivered and the rest of H4 is recorded but not started, so nothing else on
 this roadmap is picked up. Off-roadmap work still open is
 [#302](https://github.com/yusiwen/TinyCode/issues/302) — B1's remaining slice, the Hindsight adapter's
-contract against a real deployment — and [#269](https://github.com/yusiwen/TinyCode/issues/269)
-(steering input while a run streams), which is not a roadmap entry. F1 is delivered; its judge became
+contract against a real deployment. Steering input while a run streams
+([#269](https://github.com/yusiwen/TinyCode/issues/269)) landed on 2026-12-06; it was never a roadmap
+entry. F1 is delivered; its judge became
 F4 rather than disappearing, and F4 is delivered too — recorded as a **no-go for a judge** with its
 numbers in [`eval/rubric.md`](../eval/rubric.md) — so a deliberate exclusion is not mistaken for a
 finished capability.
@@ -465,8 +466,8 @@ pinned to the tree of the day each was filed.
 - **Already present**: `/compress` triggers the same strategy by hand (`tui/update.go:1050`).
   **Needed by D7**: continuation round after round depended on compaction running *inside* a run, not
   only before one starts. S2 supplies it (`compactRunMessages`), so that part of D7's prerequisite is no
-  longer missing; what remains outside this entry is mid-run steering
-  ([#269](https://github.com/yusiwen/TinyCode/issues/269)).
+  longer missing; mid-run steering landed separately
+  ([#269](https://github.com/yusiwen/TinyCode/issues/269), 2026-12-06) and is not part of this entry.
 - **Effort**: ~3–5 d.
 
 ### B6 — Truncation is fixed, not budget-aware
@@ -820,9 +821,12 @@ pinned to the tree of the day each was filed.
   run record all report it. The defaults are 256 rounds, a two-second grace and a three-round
   `no-progress` guard, configurable in the `goal` section, and [goals.md](goals.md) is the user's
   page. `goal-resume.scenario` is the cross-process gate: a resumed session shows the goal disarmed
-  and proves it by running a command instead of starting a round. What stays outside this entry: no
-  mid-run steering (a round in flight refuses input, so the input-empty guard is the interim
-  answer), and no independent evaluator of "complete". The model-facing tool path is covered under
+  and proves it by running a command instead of starting a round. Mid-run steering, the interim answer
+  this entry left outside, landed as a follow-up on 2026-12-06
+  ([#269](https://github.com/yusiwen/TinyCode/issues/269)): a round in flight accepts typed input at
+  its next step boundary, the driver's input-empty guard is gone, and an explicit zero grace starts a
+  round immediately. What stays outside this entry: no independent evaluator of "complete". The
+  model-facing tool path is covered under
   the PTY now — `goal-tool.scenario` creates a goal through the tool, runs a round, and completes it
   with the `{goal_id, revision}` the tool returned — while `goal-round.scenario` covers the running
   rounds and the `no-progress` stop. A model *choosing* to create a goal from a sentence remains
@@ -1350,5 +1354,6 @@ by certainty of return rather than by size:
 6. **Long-horizon execution** — D7 (persistent goal and continuation driver). **Delivered** (issue
    #259, prerequisite [#258](https://github.com/yusiwen/TinyCode/issues/258) landed first). It is
    the mechanism F1's next task set needs: the domain can now be a real repository and a multi-hour
-   refactor, because a round is a whole turn and the goal continues it. What it leaves open is
-   mid-run steering and an independent judgement of "complete".
+   refactor, because a round is a whole turn and the goal continues it. Mid-run steering landed
+   afterwards ([#269](https://github.com/yusiwen/TinyCode/issues/269)); what it leaves open is an
+   independent judgement of "complete".

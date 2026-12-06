@@ -40,6 +40,13 @@ const (
 type runOutcome struct {
 	stop  string
 	steps int
+	// steers are the user messages the loop drained during the run. They are
+	// written with the turn, so the next run's history keeps what the model was
+	// told mid-run (issue #269).
+	steers []string
+	// steersRecorded says the turn writer already put steers into History. The
+	// run's end then only has to flush what arrived after the last drain.
+	steersRecorded bool
 }
 
 // recording says whether this agent writes anything. A delegated agent has no
