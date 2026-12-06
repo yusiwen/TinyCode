@@ -444,7 +444,10 @@ func (a *Agent) drainSteers() []string {
 // transcript, and losing it would make the next run read a conversation the user
 // never had. Drained steers of a run that ended without a recorded turn — an
 // error or a cancellation — are kept the same way.
-func (a *Agent) finishSteering(drained []string, recorded bool) {
+//
+// It returns how many messages arrived after the last drain, which is what
+// RunResult.Undelivered reports (issue #422).
+func (a *Agent) finishSteering(drained []string, recorded bool) int {
 	a.steerMu.Lock()
 	a.runLive = false
 	late := a.steers
@@ -457,7 +460,7 @@ func (a *Agent) finishSteering(drained []string, recorded bool) {
 	}
 	kept = append(kept, late...)
 	if len(kept) == 0 {
-		return
+		return len(late)
 	}
 	for _, text := range kept {
 		a.History = append(a.History, types.Message{Role: types.RoleUser, Content: text})
@@ -470,6 +473,7 @@ func (a *Agent) finishSteering(drained []string, recorded bool) {
 			log.Printf("warning: flush session: %v", err)
 		}
 	}
+	return len(late)
 }
 
 // recordTurn adds one finished turn to the model's multi-turn history and to
@@ -527,6 +531,11 @@ type RunResult struct {
 	Answer string
 	Stop   string
 	Steps  int
+	// Undelivered is how many steering messages arrived after the run's last
+	// step boundary: the model never saw them, and History keeps them for the
+	// next run. The count exists so an interface can say that instead of
+	// letting "queued" stand (issue #422).
+	Undelivered int
 }
 
 // Run executes the ReAct loop for a user prompt.
@@ -593,7 +602,7 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 		result.Stop = stop
 		result.Steps = outcome.steps
 		a.finishTrajectory(stop, outcome.steps, runStarted, costStart, unknownStart)
-		a.finishSteering(outcome.steers, outcome.steersRecorded)
+		result.Undelivered = a.finishSteering(outcome.steers, outcome.steersRecorded)
 	}()
 	// A route is resolved before anything is spent. A pin that names no
 	// configured provider is a configuration error, and the run says so instead

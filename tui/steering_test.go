@@ -9,7 +9,9 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/yusiwen/tinycode/agent"
+	"github.com/yusiwen/tinycode/config"
 	"github.com/yusiwen/tinycode/i18n"
+	"github.com/yusiwen/tinycode/tool"
 	"github.com/yusiwen/tinycode/types"
 )
 
@@ -212,6 +214,64 @@ func TestSteeringAfterTheRunEndedKeepsTheText(t *testing.T) {
 	}
 	if want := i18n.T("The run has ended; send the message again"); m.statusMsg != want {
 		t.Errorf("statusMsg = %q, want %q", m.statusMsg, want)
+	}
+}
+
+// TestALateSteerIsReportedAndKept: a run whose only provider call returns the
+// final answer has no step boundary to drain the queue. A message typed while
+// that answer streams is accepted but never seen, so the terminal transcript
+// has to say so instead of leaving the "queued" status standing (issue #422).
+func TestALateSteerIsReportedAndKept(t *testing.T) {
+	dir := t.TempDir()
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	provider := &agent.MockProvider{ChatFunc: func(_ context.Context, req types.ChatRequest) (*types.ChatResponse, error) {
+		req.StreamCallbacks.OnTextDelta("one answer")
+		started <- struct{}{}
+		<-release
+		return &types.ChatResponse{Content: "one answer"}, nil
+	}}
+	m := NewTUI(agent.New(provider), &config.Config{SessionDir: dir}, agent.NewRegistry(),
+		agent.NewProviderRegistry([]agent.ProviderRecord{{Name: "test", Provider: provider}}),
+		tool.NewTodoStore(), nil)
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.Update(ChatMsg{Text: "start"})
+	select {
+	case <-started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the run never reached the provider")
+	}
+	pumpOne(t, m)
+	m.input.SetValue("too late")
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	close(release)
+	drainUntilTerminal(t, m, 5*time.Second)
+
+	want := i18n.T("%d steering message(s) arrived after the last model call; they are kept for your next message.", 1)
+	found := false
+	for _, msg := range m.messages {
+		if msg.Role == "system" && strings.Contains(msg.Content, want) {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the transcript does not report the undelivered steer:\n%+v", m.messages)
+	}
+
+	// The correction is part of the session, not only of this screen.
+	id := m.currentBranch
+	if id == "" {
+		t.Fatal("the session was not written")
+	}
+	resumed := newResumeTestTUI(dir, id, false)
+	found = false
+	for _, msg := range resumed.messages {
+		if msg.Role == "system" && strings.Contains(msg.Content, want) {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("the correction is missing from the resumed transcript")
 	}
 }
 
