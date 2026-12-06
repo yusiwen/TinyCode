@@ -67,7 +67,9 @@ turn, and `/goal` still owns the objective.
 - A steering message is durable: it is written to the session file with the turn it joined, so a
   resume shows it and the next run reads it.
 - A message that arrives after the round's last model call cannot reach that round. It is kept in the
-  transcript and in the conversation, so the next turn sees it rather than losing what you typed.
+  transcript and in the conversation, so the next turn sees it rather than losing what you typed; the
+  transcript says how many messages that happened to instead of leaving "queued for the next step"
+  standing.
 - Enter is still refused in four cases: a compression in flight (it owns the message history), a
   permission dialog (the run is blocked on the answer), a run that is already unwinding after Ctrl+C,
   and a slash command — a command is not steering text, and the text stays in the box with the reason.

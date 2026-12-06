@@ -1,6 +1,6 @@
 # TinyCode — CODEBASE Map
 
-> AI coding agent in pure Go. Single binary, Bubble Tea TUI, ReAct agent loop, 26 built-in tools + MCP, LSP diagnostics, session persistence. 1618 test functions + 10 fuzz targets, race-detector clean.
+> AI coding agent in pure Go. Single binary, Bubble Tea TUI, ReAct agent loop, 26 built-in tools + MCP, LSP diagnostics, session persistence. 1619 test functions + 10 fuzz targets, race-detector clean.
 
 ## Quick Reference
 
@@ -75,6 +75,7 @@
      - Fire `OnStepDone` callback after all tools complete
   3. Max steps reached: inject forced summary user message, one final LLM call with no tools, then record that summary with `recordTurn`
 - **`(*Agent) Steer(text string) bool`** — queues a user message for the run in flight; false when no run is live or the text is blank, so the caller keeps it. The queue is drained before each provider call, after the previous step's tool results (issue #269)
+- **`(*Agent) RunWithOutcome(ctx, prompt, images) (RunResult, error)`** — the loop with the run's ending: the answer, the stop reason, the step count, and `Undelivered` (steering messages that arrived after the last drain, were never seen by the model, and are kept in `History` for the next run, issue #422)
 - **`(*Agent) recordTurn(user string, steers []string, assistant, reasoning string, images []types.Image) bool`** — the one path that records a finished turn: appends the prompt, the steering messages the model saw, then the answer to `History`, and, when a session store is attached, appends them there and flushes. Every ending goes through it — the final answer, the step-limit summary, a token budget and a terminal refusal — because the three early returns used to record nothing, so the next run (a human's "continue", or a goal round) could not read what the previous one did (issue #258). A turn with no assistant text is not recorded.
 - **`(*Agent) CompressHistory(ctx context.Context) (bool, error)`** — compresses `a.History` in-place using the provider under the caller's context, so a cancel ends a stalled summarizer; reports whether the history shrank and the summarizer error, and leaves `a.History` untouched when it fails
 - Constants: `MemoryModeNone=0`, `MemoryModeAuto=1`, `MemoryModeOnDemand=2`
@@ -841,7 +842,7 @@ Not product code, and deliberately small: it answers whether an evaluation signa
 - `noteRunChanges(runErr)` — one transcript line after a run that wrote files: the run group only, never a dialog (the idle driver can finish a round with nobody watching); `handleCommit`, `handlePush` and `handlePullRequest` are the three confirmed actions of the git loop, each showing what it will do before doing it (`docs/git-loop.md`)
 - `notifyFinishedCmd(elapsed, what)` — a `tea.Cmd` (never an inline call: the desktop channel spawns a process) that announces a run which outlived `notify`'s threshold; `runStart` is stamped in `beginRun` and is what the elapsed time is measured from
 - `beginRun()`/`finishRun(id)`/`cancelRun()` — one run at a time; Ctrl+C cancels the run's context (and any pending permission) while the status stays streaming until that run's terminal message; every stream message carries a `RunID` and superseded runs are dropped
-- Enter while a run streams steers it instead of refusing: `(*Agent) Steer` takes the text, `queueSteer` clears the box, appends the `Steer` transcript turn and re-bases `curAssistant` after the slice append (issue #269). Compression in flight, a permission dialog, an interrupted run and a slash command still refuse, with the reason in the status line
+- Enter while a run streams steers it instead of refusing: `(*Agent) Steer` takes the text, `queueSteer` clears the box, appends the `Steer` transcript turn and re-bases `curAssistant` after the slice append (issue #269). At the terminal `StreamDone`, a positive `Undelivered` appends one system line saying the message was kept for the next turn, before the session is written (issue #422). Compression in flight, a permission dialog, an interrupted run and a slash command still refuse, with the reason in the status line
 - `runAgent(ctx, id, prompt)` — sets StreamCallbacks, runs agent in goroutine, stamps all messages with the run id
 - `persistSession()` — the single save path for `/exit`, `/quit` and double-Ctrl+C; reuses `currentBranch` (preserving `AllowedPaths`) instead of minting a duplicate id, and `Session.Flush` writes the guard's observations with everything else
 - `generateSessionTitleCmd()` — "title" agent call runs as a `tea.Cmd` (15s timeout) instead of blocking the event loop
@@ -966,7 +967,7 @@ User Input (textarea / CLI arg)
 
 ## Testing
 
-- **1618 test functions + 10 fuzz targets** across the repository — what `go test ./... -count=1` runs for the main module, plus the evaluation corpora under `eval/` (nested modules the command still walks); each count below is listed with the command that produces it, and no count is carried in a copy that nothing checks
+- **1619 test functions + 10 fuzz targets** across the repository — what `go test ./... -count=1` runs for the main module, plus the evaluation corpora under `eval/` (nested modules the command still walks); each count below is listed with the command that produces it, and no count is carried in a copy that nothing checks
 - `make fuzz` (`FUZZTIME=30s`) explores every fuzz target; `go test` already runs their seed corpora, so CI exercises them on every push
 - `make test-browser` (`BROWSER_TEST=1`, `-run TestBrowserSmoke`) renders a JavaScript page through both browser paths against a loopback server and asserts the request carried the proxy's `Via` header, which proves the filtering proxy was used; `TestBrowserSmokeRefusesABlockedSubresource` then serves a page whose own authority is exempted from the loopback rule while the policy stays enforced, and asserts a subresource pointing at a *second, live* loopback service is refused (the script's `onerror` marker in the DOM) and that the service was never reached — a refusal is proven, not only that the proxy was used (issue #8). Both skip without a browser, so `make test` never launches one
 - `make test-tui-visual` (`TUI_SHOT=1`) is the only place the TUI is looked at rather than asserted on: it renders the committed frame scenarios to PNGs through headless Chromium, starts `bin/tinycode` on a real 80x24 PTY (asserting the stream carried SGR styling and that the binary quits on the documented double Ctrl+C), runs it once more on a size-less PTY, and replays the live stream into a screen buffer that is screenshotted as `tinycode-pty-welcome-80x24.png`. Both tests skip without the variable, so `make test` needs neither a browser, nor a binary, nor a terminal device; PNGs land in `TUI_SHOT_DIR` (default `/tmp`)
@@ -1012,7 +1013,7 @@ Counts in this document are produced by these commands at the commit they descri
 
 ```bash
 find . -name '*_test.go' -not -path './tuiprobe/*' -print0 \
-  | xargs -0 grep -h '^func Test' | wc -l              # 1618 test functions (main module)
+  | xargs -0 grep -h '^func Test' | wc -l              # 1619 test functions (main module)
 grep -rn '^func Fuzz' --include=*_test.go . | wc -l    # 10 fuzz targets
 ls tui/testdata/golden/frames/*.txt | wc -l            # 29 plain-text frames
 ls tui/testdata/golden/ansi/*.ansi | wc -l             # 1 raw ANSI frame

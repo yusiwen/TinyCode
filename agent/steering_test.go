@@ -46,10 +46,14 @@ func TestSteeringReachesTheNextRequestAfterToolResults(t *testing.T) {
 	a := New(provider)
 	a.AddTool(probeTool())
 
-	done := make(chan error, 1)
+	type runDone struct {
+		result RunResult
+		err    error
+	}
+	done := make(chan runDone, 1)
 	go func() {
-		_, err := a.Run(context.Background(), "start")
-		done <- err
+		res, err := a.RunWithOutcome(context.Background(), "start", nil)
+		done <- runDone{result: res, err: err}
 	}()
 	select {
 	case <-firstCall:
@@ -64,8 +68,12 @@ func TestSteeringReachesTheNextRequestAfterToolResults(t *testing.T) {
 		t.Fatal("a second steer during a run was refused")
 	}
 	close(release)
-	if err := <-done; err != nil {
-		t.Fatalf("Run: %v", err)
+	finished := <-done
+	if finished.err != nil {
+		t.Fatalf("Run: %v", finished.err)
+	}
+	if finished.result.Undelivered != 0 {
+		t.Errorf("a delivered steer was reported as undelivered: %d", finished.result.Undelivered)
 	}
 
 	<-requests // the request the steers interrupted
@@ -129,8 +137,12 @@ func TestASteerThatMissedTheLastStepIsKeptForTheNextTurn(t *testing.T) {
 		return &types.ChatResponse{Content: "second answer"}, nil
 	}}
 	a = New(provider)
-	if _, err := a.Run(context.Background(), "first"); err != nil {
+	res, err := a.RunWithOutcome(context.Background(), "first", nil)
+	if err != nil {
 		t.Fatalf("first run: %v", err)
+	}
+	if res.Undelivered != 1 {
+		t.Errorf("Undelivered = %d, want 1 for the steer that missed the last call", res.Undelivered)
 	}
 	if len(a.History) != 3 {
 		t.Fatalf("History has %d messages, want prompt, answer and the late steer", len(a.History))

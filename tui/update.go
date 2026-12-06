@@ -682,6 +682,13 @@ func (m *TuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// continuation driver (roadmap D7) can finish a round with nobody
 		// watching, and a prompt would stall it (roadmap C2).
 		m.noteRunChanges(msg.Error)
+		// A steering message that arrived after the last model call was accepted
+		// but never seen by this run. The status line said "queued for the next
+		// step"; correct that before the transcript is written, so the session
+		// keeps the correction (issue #422).
+		if msg.Undelivered > 0 {
+			m.appendSystem(i18n.T("%d steering message(s) arrived after the last model call; they are kept for your next message.", msg.Undelivered))
+		}
 		// The session file is the durable log: a finished run — and whatever
 		// it did to the goal — is written now, not only when the user quits.
 		m.persistSession()
@@ -1779,7 +1786,10 @@ func (m *TuiModel) runAgent(ctx context.Context, runID uint64, prompt string, go
 			m.streamCh <- FailoverMsg{RunID: runID, From: from, To: to, Err: err}
 		},
 	}
-	result, err := m.agent.RunWithImages(ctx, prompt, images)
+	// The outcome, not only the answer: it carries how many steering messages
+	// arrived after the last model call, which the terminal handler reports
+	// (issue #422).
+	res, err := m.agent.RunWithOutcome(ctx, prompt, images)
 	m.agent.StreamCallbacks = nil
 	if !m.runIsCurrent(runID) {
 		// The run was superseded (or already finalized): do not inject output
@@ -1787,9 +1797,10 @@ func (m *TuiModel) runAgent(ctx context.Context, runID uint64, prompt string, go
 		return
 	}
 	m.streamCh <- StreamDone{
-		RunID:   runID,
-		Content: result,
-		Error:   err,
+		RunID:       runID,
+		Content:     res.Answer,
+		Undelivered: res.Undelivered,
+		Error:       err,
 	}
 }
 

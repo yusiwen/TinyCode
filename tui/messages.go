@@ -56,6 +56,10 @@ type StreamDone struct {
 	ReasoningContent string
 	Error            error
 	IsIntermediate   bool // true: more steps to follow, false: final response
+	// Undelivered counts steering messages that arrived after the run's last
+	// model call. They are kept for the next turn; the transcript says so
+	// rather than leaving the "queued" status uncorrected (issue #422).
+	Undelivered int
 }
 
 // ChatMsg is sent when the user submits input.
