@@ -1,6 +1,6 @@
 # TinyCode — CODEBASE Map
 
-> AI coding agent in pure Go. Single binary, Bubble Tea TUI, ReAct agent loop, 26 built-in tools + MCP, LSP diagnostics, session persistence. 1607 test functions + 10 fuzz targets, race-detector clean.
+> AI coding agent in pure Go. Single binary, Bubble Tea TUI, ReAct agent loop, 26 built-in tools + MCP, LSP diagnostics, session persistence. 1618 test functions + 10 fuzz targets, race-detector clean.
 
 ## Quick Reference
 
@@ -59,6 +59,7 @@
   - `priceKey()` resolves the provider from the agent's route first and asks it (RouteInfo) for its route and default model at call time, preferring the agent's model override — a route can be switched mid-session, so a value captured at construction would price a call against another route's rates
   - `budgetReached()` / `budgetMessage(which, limit, spent)` — the check runs at the top of the loop, before the call that would spend, and its message names the budget, the spend and the knob (`budget.max_tokens_per_run` / `..._session`)
   - `ContentStreamed bool`
+  - `steerMu`, `steers []string`, `runLive bool` — the steering queue (issue #269): `Steer` appends under the mutex while a run is live, the loop drains it at a step boundary, and the run's end flushes whatever arrived after the last call into `History`
 - **`New(provider LLMProvider) *Agent`** — defaults: MaxSteps=20, MaxTokens=4096
 - **`(*Agent) AddTool(t Tool)`** — registers a tool
 - **`(*Agent) Run(ctx context.Context, prompt string) (string, error)`** — core ReAct loop:
@@ -70,9 +71,11 @@
      - Empty response (no content, no tool calls) → append placeholder, retry
      - Has tool calls → append assistant message with all calls, execute concurrently via goroutines, collect results in index order. Each call goes through `toolcall.go` first: its arguments are checked against the tool's own schema (`ValidateArgs` — type/properties/required/enum/items, the five keywords the built-in schemas use, everything else ignored), and a call that breaks it is **not executed** but answered with every problem at once. A call whose exact identity (`toolCallKey`, key-order independent) has already failed `repeatFailureLimit` times in this run is refused as a loop instead of being tried again; successes are never counted, and the count resets with each run
      - Security block detection: result starting with `[SECURITY BLOCKED]` bypasses LLM
+     - Steering: before the provider call, drain `Steer`'s queue and append each text as a user message after the previous step's tool results (issue #269). The step-limit summary drains once more before its call
      - Fire `OnStepDone` callback after all tools complete
   3. Max steps reached: inject forced summary user message, one final LLM call with no tools, then record that summary with `recordTurn`
-- **`(*Agent) recordTurn(user, assistant, reasoning string)`** — the one path that records a finished turn: appends the pair to `History` and, when a session store is attached, appends it there and flushes. Every ending goes through it — the final answer, the step-limit summary, a token budget and a terminal refusal — because the three early returns used to record nothing, so the next run (a human's "continue", or a goal round) could not read what the previous one did (issue #258). A turn with no assistant text is not recorded.
+- **`(*Agent) Steer(text string) bool`** — queues a user message for the run in flight; false when no run is live or the text is blank, so the caller keeps it. The queue is drained before each provider call, after the previous step's tool results (issue #269)
+- **`(*Agent) recordTurn(user string, steers []string, assistant, reasoning string, images []types.Image) bool`** — the one path that records a finished turn: appends the prompt, the steering messages the model saw, then the answer to `History`, and, when a session store is attached, appends them there and flushes. Every ending goes through it — the final answer, the step-limit summary, a token budget and a terminal refusal — because the three early returns used to record nothing, so the next run (a human's "continue", or a goal round) could not read what the previous one did (issue #258). A turn with no assistant text is not recorded.
 - **`(*Agent) CompressHistory(ctx context.Context) (bool, error)`** — compresses `a.History` in-place using the provider under the caller's context, so a cancel ends a stalled summarizer; reports whether the history shrank and the summarizer error, and leaves `a.History` untouched when it fails
 - Constants: `MemoryModeNone=0`, `MemoryModeAuto=1`, `MemoryModeOnDemand=2`
 - `securityBlockMarker = "[SECURITY BLOCKED]"`
@@ -425,7 +428,7 @@ What runs today, in order:
 - **`priceTable(cfg) (*agent.PriceTable, error)`** (in `main.go`) — reads `Pricing`, parses each window and builds the agent's table; an empty section prices nothing (nil, no error), which the agent reports as an unknown cost rather than as zero, while a malformed window stops startup with a message naming the entry and the window (issue #225). The five-lane mapping is written out field by field in `entryPrice`/`windowPrice` so a swap is visible, and both are priced lane by lane in `pricing_config_test.go`
 - **`BudgetConfig`**: `MaxTokensPerRun`, `MaxTokensPerSession` — both default to 0 = unlimited; a negative value in a file is ignored rather than read as "no limit", so only zero switches a limit off
 - **`(cfg Config) TokenBudgets() (perRun, perSession int)`** — nil-safe accessor used by `main.go` to set the agent's limits
-- **`GoalConfig`**: `MaxGoalRounds`, `IdleGraceSeconds`, `NoProgressRounds` — the D7 continuation policy. A positive value replaces its default (256 / 2 / 3); zero, absent or negative takes the default, so a typo cannot remove a guard
+- **`GoalConfig`**: `MaxGoalRounds`, `IdleGraceSeconds *int`, `NoProgressRounds` — the D7 continuation policy. `MaxGoalRounds` and `NoProgressRounds` keep the rule that a positive value replaces its default (256 / 3) and zero, absent or negative takes the default; `IdleGraceSeconds` is a pointer so an explicit `0` (start the round immediately, now that a round can be steered, issue #269) is distinct from absent, while absent or negative takes the 2-second default
 - **`(cfg Config) GoalSettings() GoalPolicy`** — nil-safe accessor that fills in every unset field: `main.go` sets the goal service's default cap from it, and `NewTUI` reads the grace and the no-progress threshold
 - **`DefaultConfig() Config`** — `deepseek-flash` (model version DeepSeek-V4.1-Flash, the name DeepSeek publishes; the `deepseek-v4-flash` alias is retired, issue #226), `https://api.deepseek.com`, 1M context
 - **`loadFile(path) (Config, error)`** / **`decodeConfig(data) (Config, error)`** — `loadFile` reads one JSON file and hands the bytes to `decodeConfig`; the split exists so a layer that also needs the raw object decodes the same bytes instead of opening the file again (issue #231). `decodeConfig` drops every object key whose name begins with `$` (documentation, at any depth: `agents`, `pricing.prices`, an MCP server's `env`/`headers` all decode into maps, where a note would otherwise be read as an entry and cost the whole file, issue #229) and decodes the rest; values travel as `json.RawMessage` so their text is preserved. A malformed file is reported on stderr **once** and returned as an error, which the callers read as "no file"
@@ -725,7 +728,7 @@ Not product code, and deliberately small: it answers whether an evaluation signa
 - `StartRound() (int, error)` claims the next 1-based round, increments `RoundsStarted` and bumps the revision; the caller persists it before working, so a crash loop cannot spend the budget twice. `ShouldContinue() (bool, string)` is the read-only twin
 - **`Error`**: a stable `Code` (`no-goal`, `unfinished-goal`, `stale-revision`, `illegal-phase`, `round-limit`, `disarmed`, `invalid`) plus a message for a human
 - **`command.go`**: `ParseCommand` (the `/goal` grammar: a bare control word, `edit <objective>`, or an objective) and `Describe` (the lines `/goal` prints)
-- **`driver.go`**: `State` (idle, running, compressing, dialog, input) and `Decide(g, armed, state) Decision` — pure, advisory, and the reason it returns is what makes a silent driver debuggable. `Service.StartRound` is the authority and re-checks under the same lock that claims the round
+- **`driver.go`**: `State` (idle, running, compressing, dialog) and `Decide(g, armed, state) Decision` — pure, advisory, and the reason it returns is what makes a silent driver debuggable. `Service.StartRound` is the authority and re-checks under the same lock that claims the round. The input/draft guard is gone: a round can be steered, so a draft no longer holds one back (issue #269)
 - **`prompt.go`**: `RoundPrompt(g, round)` — the `<goal_round>` block: the JSON-quoted objective, `Round: n/N`, the workspace-and-tool-results authority rule, the evidence rule for completion, and the goal tool's authority in the model's own terms
 - The service never touches the filesystem: the TUI is the single writer, at its own safe points
 - The user's page is [docs/goals.md](docs/goals.md): the commands, the authority table, every way a goal stops, what survives a restart, and the cost
@@ -738,9 +741,9 @@ Not product code, and deliberately small: it answers whether an evaluation signa
 
 ### The continuation driver (`tui/goal_driver.go`)
 
-- `goalGrace` (from `goal.idle_grace_seconds`, default 2 s) is the wait before an automatic round: long enough for someone already typing to get their message in, which matters because a run refuses concurrent input. `goalNoProgress` (from `goal.no_progress_rounds`, default 3) is the threshold `settleGoalRound` blocks on
+- `goalGrace` (from `goal.idle_grace_seconds`, default 2 s) is the wait before an automatic round: a preference rather than a guard, because a round in flight can be steered (issue #269) and an explicit `0` starts one immediately. `goalNoProgress` (from `goal.no_progress_rounds`, default 3) is the threshold `settleGoalRound` blocks on
 - `beginAgentRun(prompt, goalRound)` is the one admission path for both a human message and a round; `goalRound` travels to `runAgent` as a value and becomes `types.WithGoalRound(ctx)`, which is what the goal tool reads to refuse `create`/`edit`/`pause`/`resume` inside a round
-- `scheduleGoalRound` arms one `tea.Tick` only when `goal.Decide` allows it; the `goalRoundMsg` handler re-checks the same decision, so a human who started typing during the grace period wins
+- `scheduleGoalRound` arms one `tea.Tick` only when `goal.Decide` allows it; the `goalRoundMsg` handler re-checks the same decision, so a round never starts over a run, a compression or a dialog that appeared during the tick. A draft in the input box no longer blocks the start: Enter steers the round instead
 - `startGoalRound` claims `Service.StartRound` and **persists the counter before the work**, so a crash between the claim and the end of the round wastes at most one round
 - `settleGoalRound(runErr)` runs at every terminal `StreamDone`: an errored or cancelled round pauses the goal (cancellation never auto-restarts), three consecutive tool-free rounds block it with `no-progress`, and spending the last round blocks it with `round-limit`. Every one of those appends a line to the transcript, so the user is told rather than left to type `/goal`
 
@@ -813,7 +816,7 @@ Not product code, and deliberately small: it answers whether an evaluation signa
 ### `messages.go`
 - **`TuiStatus`** (int): `StatusIdle=0`, `StatusStreaming`, `StatusError`
 - TUI messages: `StreamMsg`, `UsageMsg`, `CostMsg`, `RetryMsg`, `FailoverMsg` (a route change, shown as `⇄ routing a → b: …`), `StreamDone`, `ChatMsg`, `ToolCallMsg`, `ToolResultMsg`, `LSPDiagMsg`, `modeSwitchMsg`
-- **`chatMessage`** (internal): `Role`, `Content`, `ReasoningContent`, `ReasoningFolded`, `ToolCalls []ToolCallInfo`, `Streaming`, `Blocks []ContentBlock`, `TodoSnapshot []tool.TodoItem`, `Banner *welcomeInfo`
+- **`chatMessage`** (internal): `Role`, `Content`, `Steer bool` (a user message injected into a streaming run, rendered as `> [steering] …` and persisted with the session, issue #269), `ReasoningContent`, `ReasoningFolded`, `ToolCalls []ToolCallInfo`, `Streaming`, `Blocks []ContentBlock`, `TodoSnapshot []tool.TodoItem`, `Banner *welcomeInfo`
 
 ### `welcome.go` — Startup Banner
 - **`welcomeInfo`** struct: `Tools`, `Skills`, `Agents` — counters shown in the banner
@@ -838,6 +841,7 @@ Not product code, and deliberately small: it answers whether an evaluation signa
 - `noteRunChanges(runErr)` — one transcript line after a run that wrote files: the run group only, never a dialog (the idle driver can finish a round with nobody watching); `handleCommit`, `handlePush` and `handlePullRequest` are the three confirmed actions of the git loop, each showing what it will do before doing it (`docs/git-loop.md`)
 - `notifyFinishedCmd(elapsed, what)` — a `tea.Cmd` (never an inline call: the desktop channel spawns a process) that announces a run which outlived `notify`'s threshold; `runStart` is stamped in `beginRun` and is what the elapsed time is measured from
 - `beginRun()`/`finishRun(id)`/`cancelRun()` — one run at a time; Ctrl+C cancels the run's context (and any pending permission) while the status stays streaming until that run's terminal message; every stream message carries a `RunID` and superseded runs are dropped
+- Enter while a run streams steers it instead of refusing: `(*Agent) Steer` takes the text, `queueSteer` clears the box, appends the `Steer` transcript turn and re-bases `curAssistant` after the slice append (issue #269). Compression in flight, a permission dialog, an interrupted run and a slash command still refuse, with the reason in the status line
 - `runAgent(ctx, id, prompt)` — sets StreamCallbacks, runs agent in goroutine, stamps all messages with the run id
 - `persistSession()` — the single save path for `/exit`, `/quit` and double-Ctrl+C; reuses `currentBranch` (preserving `AllowedPaths`) instead of minting a duplicate id, and `Session.Flush` writes the guard's observations with everything else
 - `generateSessionTitleCmd()` — "title" agent call runs as a `tea.Cmd` (15s timeout) instead of blocking the event loop
@@ -962,7 +966,7 @@ User Input (textarea / CLI arg)
 
 ## Testing
 
-- **1607 test functions + 10 fuzz targets** across the repository — what `go test ./... -count=1` runs for the main module, plus the evaluation corpora under `eval/` (nested modules the command still walks); each count below is listed with the command that produces it, and no count is carried in a copy that nothing checks
+- **1618 test functions + 10 fuzz targets** across the repository — what `go test ./... -count=1` runs for the main module, plus the evaluation corpora under `eval/` (nested modules the command still walks); each count below is listed with the command that produces it, and no count is carried in a copy that nothing checks
 - `make fuzz` (`FUZZTIME=30s`) explores every fuzz target; `go test` already runs their seed corpora, so CI exercises them on every push
 - `make test-browser` (`BROWSER_TEST=1`, `-run TestBrowserSmoke`) renders a JavaScript page through both browser paths against a loopback server and asserts the request carried the proxy's `Via` header, which proves the filtering proxy was used; `TestBrowserSmokeRefusesABlockedSubresource` then serves a page whose own authority is exempted from the loopback rule while the policy stays enforced, and asserts a subresource pointing at a *second, live* loopback service is refused (the script's `onerror` marker in the DOM) and that the service was never reached — a refusal is proven, not only that the proxy was used (issue #8). Both skip without a browser, so `make test` never launches one
 - `make test-tui-visual` (`TUI_SHOT=1`) is the only place the TUI is looked at rather than asserted on: it renders the committed frame scenarios to PNGs through headless Chromium, starts `bin/tinycode` on a real 80x24 PTY (asserting the stream carried SGR styling and that the binary quits on the documented double Ctrl+C), runs it once more on a size-less PTY, and replays the live stream into a screen buffer that is screenshotted as `tinycode-pty-welcome-80x24.png`. Both tests skip without the variable, so `make test` needs neither a browser, nor a binary, nor a terminal device; PNGs land in `TUI_SHOT_DIR` (default `/tmp`)
@@ -1008,7 +1012,7 @@ Counts in this document are produced by these commands at the commit they descri
 
 ```bash
 find . -name '*_test.go' -not -path './tuiprobe/*' -print0 \
-  | xargs -0 grep -h '^func Test' | wc -l              # 1607 test functions (main module)
+  | xargs -0 grep -h '^func Test' | wc -l              # 1618 test functions (main module)
 grep -rn '^func Fuzz' --include=*_test.go . | wc -l    # 10 fuzz targets
 ls tui/testdata/golden/frames/*.txt | wc -l            # 29 plain-text frames
 ls tui/testdata/golden/ansi/*.ansi | wc -l             # 1 raw ANSI frame

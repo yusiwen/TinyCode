@@ -55,6 +55,25 @@ The instruction to trust the workspace rather than a memory of earlier rounds is
 session restores the conversation, not the tool transcript, so the files are the only reliable account
 of what was done.
 
+## Steering a round
+
+A round runs for minutes, so waiting for it is not the only way to change its mind. While it streams,
+type a message and press Enter: it is **steering input**, not a new turn. The text leaves the box,
+appears in the transcript as `> [steering] …`, and reaches the model as a user message at the next step
+boundary — after the tool results of the step it interrupted, before the next provider call. The round
+keeps its counter and its `source: driver` attribution: an interjection inside a round is not a human
+turn, and `/goal` still owns the objective.
+
+- A steering message is durable: it is written to the session file with the turn it joined, so a
+  resume shows it and the next run reads it.
+- A message that arrives after the round's last model call cannot reach that round. It is kept in the
+  transcript and in the conversation, so the next turn sees it rather than losing what you typed.
+- Enter is still refused in four cases: a compression in flight (it owns the message history), a
+  permission dialog (the run is blocked on the answer), a run that is already unwinding after Ctrl+C,
+  and a slash command — a command is not steering text, and the text stays in the box with the reason.
+- `idle_grace_seconds` is a preference now, not a guard: `0` starts a round immediately, because a
+  round that begins while you are typing can be steered instead of locking you out.
+
 ## Who may do what
 
 | Action | A turn you started | An automatic round | A sub-agent |
@@ -101,7 +120,7 @@ bound it in practice:
   a goal you intend to leave alone**; the session token budget will usually end a goal long before its
   round cap.
 - `/goal pause` stops continuation immediately. A round already running is interrupted with Ctrl+C,
-  which also pauses the goal.
+  which also pauses the goal; to change its course without stopping it, steer it.
 
 The status bar shows `goal n/256` (with `blocked` or `done`) beside the token counter, so the round
 and the spend are visible together.
@@ -119,16 +138,19 @@ and the spend are visible together.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `max_goal_rounds` | 256 | Rounds one goal may run. A create may name a smaller cap; this is the default. |
-| `idle_grace_seconds` | 2 | How long the session must be idle before a round starts. A draft in the input box always wins; this is the second chance for someone already typing. |
+| `idle_grace_seconds` | 2 | How long the session must stay idle before an automatic round starts. `0` starts it immediately; a draft no longer blocks the start, because the round can be steered. |
 | `no_progress_rounds` | 3 | Consecutive tool-free rounds before the goal is blocked. |
 
-A positive value replaces the default. Zero, absent or negative means the default — a typo is not a
-way to remove a guard. The grace period exists because a run refuses concurrent input: a round that
-started while you were typing would lock you out for its whole duration.
+`max_goal_rounds` and `no_progress_rounds` keep their guard semantics: a positive value replaces the
+default, and zero, absent or negative means the default, so a typo cannot remove a guard.
+`idle_grace_seconds` is the exception: absent or negative takes the 2-second default, but an explicit
+`0` means no wait. The field is a pointer for exactly that reason — zero and "not set" have to stay
+distinguishable.
 
 ## What it does not do
 
-- **No mid-run steering.** A round in flight refuses input. Pause it (Ctrl+C) and then type.
+- **No editing a queued steering message.** It is delivered at the next step boundary; to change
+  course after that, steer again or interrupt the round.
 - **No independent verification.** "Complete" is the model's claim with evidence, not a judge's
   verdict. A future evaluator is a separate idea (roadmap F1).
 - **No goal history.** `/goal clear` removes the goal; the transcript keeps what its rounds did.

@@ -20,6 +20,10 @@ import (
 // start immediately sets this before the model is built.
 var testGoalGrace = -time.Second
 
+// gracePtr names a configured grace in a test literal: the field is a pointer
+// so an explicit zero is different from an absent value.
+func gracePtr(seconds int) *int { return &seconds }
+
 // zeroGrace removes the wait before an automatic round for the duration of one
 // test. The wait exists so a human who was already typing gets in first; a test
 // that keeps it would take seconds per round and prove nothing extra.
@@ -112,26 +116,6 @@ func TestGoalRoundStartsAfterIdle(t *testing.T) {
 	}
 	if got := m.goals.Snapshot(); got.Phase != goal.PhaseActive {
 		t.Errorf("phase = %s after a tool-free round, want active", got.Phase)
-	}
-}
-
-// TestNoRoundWhileTheHumanIsTyping: a draft in the input box wins. This is the
-// interim answer to there being no mid-run steering yet.
-func TestNoRoundWhileTheHumanIsTyping(t *testing.T) {
-	zeroGrace(t)
-	m := driverTestTUI(t, t.TempDir(), answerProvider("done"))
-	if _, err := m.goals.Create("the objective", 8); err != nil {
-		t.Fatalf("create: %v", err)
-	}
-
-	m.input.SetValue("half a thought")
-	if cmd := m.scheduleGoalRound(); cmd != nil {
-		t.Error("the driver scheduled a round while the input box had text")
-	}
-
-	m.input.SetValue("   ")
-	if cmd := m.scheduleGoalRound(); cmd == nil {
-		t.Error("whitespace in the input box blocked the round")
 	}
 }
 
@@ -390,7 +374,7 @@ func TestSettleGoalRoundReportsWhyItStopped(t *testing.T) {
 func TestGoalTimingsComeFromTheConfig(t *testing.T) {
 	provider := answerProvider("done")
 	m := NewTUI(agent.New(provider), &config.Config{
-		Goal: &config.GoalConfig{IdleGraceSeconds: 5, NoProgressRounds: 2},
+		Goal: &config.GoalConfig{IdleGraceSeconds: gracePtr(5), NoProgressRounds: 2},
 	}, agent.NewRegistry(), agent.NewProviderRegistry(nil), tool.NewTodoStore(), nil)
 	if m.goalGrace != 5*time.Second {
 		t.Errorf("goalGrace = %v, want 5s", m.goalGrace)
@@ -404,5 +388,14 @@ func TestGoalTimingsComeFromTheConfig(t *testing.T) {
 		agent.NewProviderRegistry(nil), tool.NewTodoStore(), nil)
 	if plain.goalGrace != 2*time.Second || plain.goalNoProgress != 3 {
 		t.Errorf("defaults = %v/%d, want 2s/3", plain.goalGrace, plain.goalNoProgress)
+	}
+
+	// An explicit zero starts the round immediately. It is a real choice now
+	// that a round in flight can be steered (issue #269).
+	immediate := NewTUI(agent.New(provider), &config.Config{
+		Goal: &config.GoalConfig{IdleGraceSeconds: gracePtr(0)},
+	}, agent.NewRegistry(), agent.NewProviderRegistry(nil), tool.NewTodoStore(), nil)
+	if immediate.goalGrace != 0 {
+		t.Errorf("explicit zero grace = %v, want 0s", immediate.goalGrace)
 	}
 }

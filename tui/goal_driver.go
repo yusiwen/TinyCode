@@ -91,7 +91,6 @@ func (m *TuiModel) goalState() goal.State {
 		Running:     m.runIsActive(),
 		Compressing: m.compressIsActive(),
 		Dialog:      m.dialogMode,
-		Input:       m.input.Value(),
 	}
 }
 
