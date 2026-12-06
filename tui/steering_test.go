@@ -159,6 +159,65 @@ func TestSteeringKeepsTheStreamingMessageAndReachesTheNextRequest(t *testing.T) 
 	}
 }
 
+// TestTheRunAnswersASteerDuringItsFinalAnswer: a single-call run used to close
+// as soon as its answer arrived, so a steer typed while the answer streamed was
+// only kept for the next turn. The run now answers it in a new step, and the
+// transcript shows the two answers with the steering turn between them
+// (issue #424).
+func TestTheRunAnswersASteerDuringItsFinalAnswer(t *testing.T) {
+	firstCall := make(chan struct{})
+	release := make(chan struct{})
+	var calls atomic.Int32
+	provider := &agent.MockProvider{ChatFunc: func(_ context.Context, req types.ChatRequest) (*types.ChatResponse, error) {
+		if calls.Add(1) == 1 {
+			req.StreamCallbacks.OnTextDelta("answer one")
+			close(firstCall)
+			<-release
+			return &types.ChatResponse{Content: "answer one"}, nil
+		}
+		req.StreamCallbacks.OnTextDelta("answer two")
+		return &types.ChatResponse{Content: "answer two"}, nil
+	}}
+	m := newRunTestTUI(provider)
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.Update(ChatMsg{Text: "start"})
+	select {
+	case <-firstCall:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the run never reached the provider")
+	}
+	pumpOne(t, m)
+
+	m.input.SetValue("follow up")
+	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	close(release)
+	drainUntilTerminal(t, m, 5*time.Second)
+
+	if got := calls.Load(); got != 2 {
+		t.Errorf("provider calls = %d, want the continuation call", got)
+	}
+	if len(m.messages) != 4 {
+		t.Fatalf("the transcript has %d messages, want 4: %+v", len(m.messages), m.messages)
+	}
+	if m.messages[1].Content != "answer one" || m.messages[1].Streaming {
+		t.Errorf("message 1 = %+v, want the finalized first answer", m.messages[1])
+	}
+	if !m.messages[2].Steer || m.messages[2].Content != "follow up" {
+		t.Errorf("message 2 = %+v, want the steering turn", m.messages[2])
+	}
+	if m.messages[3].Content != "answer two" {
+		t.Errorf("message 3 = %+v, want the continuation's answer", m.messages[3])
+	}
+	for _, msg := range m.messages {
+		if msg.Role == "system" && strings.Contains(msg.Content, "arrived after the last model call") {
+			t.Errorf("a delivered steer was reported as undelivered: %+v", msg)
+		}
+	}
+	if m.status != StatusIdle {
+		t.Errorf("status = %v, want idle", m.status)
+	}
+}
+
 // TestSteeringIsRefusedWhileACompressionRuns keeps the one remaining refusal
 // path: a compression owns Agent.History, so the text stays in the box with the
 // existing wording.
@@ -217,34 +276,43 @@ func TestSteeringAfterTheRunEndedKeepsTheText(t *testing.T) {
 	}
 }
 
-// TestALateSteerIsReportedAndKept: a run whose only provider call returns the
-// final answer has no step boundary to drain the queue. A message typed while
-// that answer streams is accepted but never seen, so the terminal transcript
-// has to say so instead of leaving the "queued" status standing (issue #422).
+// lateSteerStore queues one steer while the turn is being written, which is the
+// last moment a message can arrive: the loop has already checked for a pending
+// steer, so this one misses the run.
+type lateSteerStore struct {
+	steer func()
+}
+
+func (s *lateSteerStore) Append(types.Message) error { return nil }
+
+func (s *lateSteerStore) Flush() error {
+	if s.steer != nil {
+		steer := s.steer
+		s.steer = nil
+		steer()
+	}
+	return nil
+}
+
+// TestALateSteerIsReportedAndKept: a message that arrives after the last
+// delivery check is accepted but never seen by this run, so the terminal
+// transcript has to say so instead of leaving the "queued" status standing
+// (issue #422).
 func TestALateSteerIsReportedAndKept(t *testing.T) {
 	dir := t.TempDir()
-	started := make(chan struct{}, 1)
-	release := make(chan struct{})
-	provider := &agent.MockProvider{ChatFunc: func(_ context.Context, req types.ChatRequest) (*types.ChatResponse, error) {
-		req.StreamCallbacks.OnTextDelta("one answer")
-		started <- struct{}{}
-		<-release
+	provider := &agent.MockProvider{ChatFunc: func(_ context.Context, _ types.ChatRequest) (*types.ChatResponse, error) {
 		return &types.ChatResponse{Content: "one answer"}, nil
 	}}
 	m := NewTUI(agent.New(provider), &config.Config{SessionDir: dir}, agent.NewRegistry(),
 		agent.NewProviderRegistry([]agent.ProviderRecord{{Name: "test", Provider: provider}}),
 		tool.NewTodoStore(), nil)
+	m.agent.SessionStore = &lateSteerStore{steer: func() {
+		if !m.agent.Steer("too late") {
+			t.Error("a steer while the turn was being written was refused")
+		}
+	}}
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m.Update(ChatMsg{Text: "start"})
-	select {
-	case <-started:
-	case <-time.After(3 * time.Second):
-		t.Fatal("the run never reached the provider")
-	}
-	pumpOne(t, m)
-	m.input.SetValue("too late")
-	m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	close(release)
 	drainUntilTerminal(t, m, 5*time.Second)
 
 	want := i18n.T("%d steering message(s) arrived after the last model call; they are kept for your next message.", 1)

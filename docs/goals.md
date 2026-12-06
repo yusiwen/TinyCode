@@ -66,6 +66,9 @@ turn, and `/goal` still owns the objective.
 
 - A steering message is durable: it is written to the session file with the turn it joined, so a
   resume shows it and the next run reads it.
+- If the message arrives while the round's answer is still being produced, the round **answers it**:
+  the answer becomes part of the conversation and the loop makes another step, so the second answer
+  follows the steering turn. A round does not close just because the model finished a sentence.
 - A message that arrives after the round's last model call cannot reach that round. It is kept in the
   transcript and in the conversation, so the next turn sees it rather than losing what you typed; the
   transcript says how many messages that happened to instead of leaving "queued for the next step"
