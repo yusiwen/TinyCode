@@ -41,12 +41,17 @@ type runOutcome struct {
 	stop  string
 	steps int
 	// steers are the user messages the loop drained during the run. They are
-	// written with the turn, so the next run's history keeps what the model was
-	// told mid-run (issue #269).
+	// kept for the fallback that records a run which ended without a turn
+	// (issue #269).
 	steers []string
-	// steersRecorded says the turn writer already put steers into History. The
-	// run's end then only has to flush what arrived after the last drain.
-	steersRecorded bool
+	// turn is the run's ordered dialogue: the prompt, each steering message and
+	// every answer, in the order the model received them. A continued run can
+	// produce more than one answer, so a flattened prompt/steers/answer triple
+	// would lose the exchange a steer responded to (issue #424).
+	turn []types.Message
+	// turnRecorded says the turn writer already put this dialogue into History.
+	// The run's end then only has to flush what arrived after the last drain.
+	turnRecorded bool
 }
 
 // recording says whether this agent writes anything. A delegated agent has no

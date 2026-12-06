@@ -437,6 +437,16 @@ func (a *Agent) drainSteers() []string {
 	return out
 }
 
+// pendingSteers reports whether anything is queued without taking it. The
+// final-answer branch uses it to decide whether to continue; the drain itself
+// stays at the top of the loop, after compaction, so the text reaches the next
+// request verbatim (issue #424).
+func (a *Agent) pendingSteers() int {
+	a.steerMu.Lock()
+	defer a.steerMu.Unlock()
+	return len(a.steers)
+}
+
 // finishSteering closes the queue and records whatever no drain consumed.
 //
 // A drained steer is written with the turn (recordTurn). One that arrived after
@@ -476,8 +486,8 @@ func (a *Agent) finishSteering(drained []string, recorded bool) int {
 	return len(late)
 }
 
-// recordTurn adds one finished turn to the model's multi-turn history and to
-// the session log.
+// recordTurn adds one finished run's dialogue to the model's multi-turn history
+// and to the session log.
 //
 // It exists because three endings — the step limit, a budget and a terminal
 // refusal — used to return without recording anything, so the next run (a
@@ -485,30 +495,32 @@ func (a *Agent) finishSteering(drained []string, recorded bool) int {
 // (issue #258). The normal final answer goes through the same path so the two
 // cannot drift.
 //
-// steers are the user messages the loop injected during the turn (issue #269).
-// History has no tool calls to place them between, so they follow the prompt and
-// precede the answer: the order the model received them in.
+// turn is the ordered conversation the run actually had: the prompt, each
+// steering message, and every answer (issue #424). A steered run can answer in a
+// new step, so a flattened prompt/steers/answer triple would drop the answer the
+// steer replied to.
 //
 // History keeps the reasoning the model produced; the session log does not, as
-// it never did. A turn with no assistant text is not recorded: there is nothing
-// a later run could read.
-func (a *Agent) recordTurn(user string, steers []string, assistant, reasoning string, images []types.Image) bool {
-	if assistant == "" {
+// it never did. A dialogue that does not end in assistant text is not recorded:
+// there is nothing a later run could read.
+func (a *Agent) recordTurn(turn []types.Message) bool {
+	if len(turn) == 0 {
 		return false
 	}
-	users := []types.Message{{Role: types.RoleUser, Content: user, Images: images}}
-	for _, text := range steers {
-		users = append(users, types.Message{Role: types.RoleUser, Content: text})
+	if last := turn[len(turn)-1]; last.Role != types.RoleAssistant || last.Content == "" {
+		return false
 	}
-	a.History = append(a.History, users...)
-	a.History = append(a.History, types.Message{Role: types.RoleAssistant, Content: assistant, ReasoningContent: reasoning})
+	a.History = append(a.History, turn...)
 	if a.SessionStore == nil {
 		return true
 	}
-	for _, msg := range users {
+	for _, msg := range turn {
+		if msg.Role == types.RoleAssistant {
+			// The session log never carried the reasoning block.
+			msg.ReasoningContent = ""
+		}
 		a.SessionStore.Append(msg)
 	}
-	a.SessionStore.Append(types.Message{Role: types.RoleAssistant, Content: assistant})
 	if err := a.SessionStore.Flush(); err != nil {
 		log.Printf("warning: flush session: %v", err)
 	}
@@ -602,7 +614,7 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 		result.Stop = stop
 		result.Steps = outcome.steps
 		a.finishTrajectory(stop, outcome.steps, runStarted, costStart, unknownStart)
-		result.Undelivered = a.finishSteering(outcome.steers, outcome.steersRecorded)
+		result.Undelivered = a.finishSteering(outcome.steers, outcome.turnRecorded)
 	}()
 	// A route is resolved before anything is spent. A pin that names no
 	// configured provider is a configuration error, and the run says so instead
@@ -657,6 +669,10 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 	}
 
 	messages = append(messages, types.Message{Role: types.RoleUser, Content: prompt, Images: images})
+	// The turn History will record starts at the prompt: system context,
+	// remembered facts and tool traffic are not part of a later run's dialogue
+	// (issue #424).
+	outcome.turn = []types.Message{{Role: types.RoleUser, Content: prompt, Images: images}}
 
 	step := 0
 	// Resolve max steps from config, falling back to Agent.MaxSteps
@@ -701,7 +717,8 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 			msg := budgetMessage(which, limit, spent)
 			outcome.stop = trajectoryStopBudget
 			tlog.Info("agent.loop", "budget reached", "budget", which, "limit", limit, "spent", spent, "steps", step)
-			outcome.steersRecorded = a.recordTurn(prompt, outcome.steers, msg, "", images)
+			outcome.turn = append(outcome.turn, types.Message{Role: types.RoleAssistant, Content: msg})
+			outcome.turnRecorded = a.recordTurn(outcome.turn)
 			return RunResult{Answer: msg}, nil
 		}
 
@@ -770,6 +787,7 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 		for _, text := range a.drainSteers() {
 			messages = append(messages, types.Message{Role: types.RoleUser, Content: text})
 			outcome.steers = append(outcome.steers, text)
+			outcome.turn = append(outcome.turn, types.Message{Role: types.RoleUser, Content: text})
 			tlog.Info("agent.loop", "steering", "step", step, "chars", len(text))
 		}
 
@@ -825,13 +843,37 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 
 			tlog.Info("agent.loop", "answer", "step", step, "mode", a.agentPrefix(), "resp_len", len(resp.Content))
 			a.ContentStreamed = true
-			// Save to multi-turn history (skip empty responses)
-			if resp.Content != "" {
-				outcome.steersRecorded = a.recordTurn(prompt, outcome.steers, resp.Content, resp.ReasoningContent, images)
+			// An answer is a step, not necessarily the end. A steering message
+			// that arrived while this call produced the answer is the user's
+			// reply to it, so the run continues and answers it in a new step
+			// instead of closing and handing the text to the next run
+			// (issue #424).
+			answer := types.Message{
+				Role:             types.RoleAssistant,
+				Content:          resp.Content,
+				ReasoningContent: resp.ReasoningContent,
 			}
+			outcome.turn = append(outcome.turn, answer)
 			if a.trajRun != nil {
 				a.trajRun.StepEnd(step, a.now().Sub(stepStarted))
 			}
+			if a.pendingSteers() > 0 {
+				// The answer joins the conversation the next call sees; the
+				// steer itself is drained at the top of the loop, after
+				// compaction, so its text reaches the request verbatim.
+				answer.ReasoningSignature = resp.ReasoningSignature
+				messages = append(messages, answer)
+				tlog.Info("agent.loop", "continuing after steering", "step", step)
+				if callbacks != nil && callbacks.OnStepDone != nil {
+					callbacks.OnStepDone()
+				}
+				if callbacks != nil && callbacks.OnRunEvent != nil {
+					callbacks.OnRunEvent(types.RunEvent{Type: types.RunEventStepDone, Step: step})
+				}
+				step++
+				continue
+			}
+			outcome.turnRecorded = a.recordTurn(outcome.turn)
 			return RunResult{Answer: resp.Content}, nil
 		}
 
@@ -1094,7 +1136,8 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 					a.trajRun.StepEnd(step, a.now().Sub(stepStarted))
 				}
 				a.stepName("[step %d] security block detected, bypassing LLM", step)
-				outcome.steersRecorded = a.recordTurn(prompt, outcome.steers, r.Result, "", images)
+				outcome.turn = append(outcome.turn, types.Message{Role: types.RoleAssistant, Content: r.Result})
+				outcome.turnRecorded = a.recordTurn(outcome.turn)
 				return RunResult{Answer: r.Result}, nil
 			}
 
@@ -1136,6 +1179,7 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 	for _, text := range a.drainSteers() {
 		messages = append(messages, types.Message{Role: types.RoleUser, Content: text})
 		outcome.steers = append(outcome.steers, text)
+		outcome.turn = append(outcome.turn, types.Message{Role: types.RoleUser, Content: text})
 	}
 	summaryCallbacks := &types.StreamCallbacks{
 		OnReasoningDelta: func(text string) {},
@@ -1182,7 +1226,12 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 		return RunResult{}, fmt.Errorf("step limit summary failed: %w", err)
 	}
 	a.recordCall(summaryCallbacks, resp, started, step)
-	outcome.steersRecorded = a.recordTurn(prompt, outcome.steers, resp.Content, resp.ReasoningContent, images)
+	outcome.turn = append(outcome.turn, types.Message{
+		Role:             types.RoleAssistant,
+		Content:          resp.Content,
+		ReasoningContent: resp.ReasoningContent,
+	})
+	outcome.turnRecorded = a.recordTurn(outcome.turn)
 	return RunResult{Answer: resp.Content}, nil
 }
 

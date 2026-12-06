@@ -23,6 +23,12 @@ func probeTool() Tool {
 	}
 }
 
+// runEnded carries a run's result out of its goroutine.
+type runEnded struct {
+	result RunResult
+	err    error
+}
+
 // TestSteeringReachesTheNextRequestAfterToolResults is the seam the issue asks
 // for: a message submitted mid-run is a user message in the provider's next
 // request, in arrival order, after the tool results of the step it interrupted.
@@ -46,14 +52,10 @@ func TestSteeringReachesTheNextRequestAfterToolResults(t *testing.T) {
 	a := New(provider)
 	a.AddTool(probeTool())
 
-	type runDone struct {
-		result RunResult
-		err    error
-	}
-	done := make(chan runDone, 1)
+	done := make(chan runEnded, 1)
 	go func() {
 		res, err := a.RunWithOutcome(context.Background(), "start", nil)
-		done <- runDone{result: res, err: err}
+		done <- runEnded{result: res, err: err}
 	}()
 	select {
 	case <-firstCall:
@@ -96,6 +98,152 @@ func TestSteeringReachesTheNextRequestAfterToolResults(t *testing.T) {
 	}
 }
 
+// TestASteerDuringTheFinalAnswerContinuesTheRun: an answer is a step, not the
+// end. A message typed while a single-call answer streams is the reply the run
+// has to give, so the loop keeps the answer in the conversation and makes one
+// more call instead of closing (issue #424).
+func TestASteerDuringTheFinalAnswerContinuesTheRun(t *testing.T) {
+	firstCall := make(chan struct{})
+	release := make(chan struct{})
+	requests := make(chan types.ChatRequest, 4)
+	var calls int32
+	provider := &MockProvider{ChatFunc: func(_ context.Context, req types.ChatRequest) (*types.ChatResponse, error) {
+		n := atomic.AddInt32(&calls, 1)
+		requests <- req
+		if n == 1 {
+			req.StreamCallbacks.OnTextDelta("answer one")
+			close(firstCall)
+			<-release
+			return &types.ChatResponse{Content: "answer one"}, nil
+		}
+		return &types.ChatResponse{Content: "answer two"}, nil
+	}}
+	a := New(provider)
+
+	done := make(chan runEnded, 1)
+	go func() {
+		res, err := a.RunWithOutcome(context.Background(), "start", nil)
+		done <- runEnded{result: res, err: err}
+	}()
+	select {
+	case <-firstCall:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the run never reached the provider")
+	}
+	if !a.Steer("follow up") {
+		t.Fatal("a steer during the final answer was refused")
+	}
+	close(release)
+
+	got := <-done
+	if got.err != nil {
+		t.Fatalf("Run: %v", got.err)
+	}
+	if got := atomic.LoadInt32(&calls); got != 2 {
+		t.Errorf("provider calls = %d, want the continuation call", got)
+	}
+	if got.result.Answer != "answer two" {
+		t.Errorf("Answer = %q, want the continuation's answer", got.result.Answer)
+	}
+	if got.result.Steps != 2 {
+		t.Errorf("Steps = %d, want 2", got.result.Steps)
+	}
+	if got.result.Stop != types.RunStopFinal {
+		t.Errorf("Stop = %q, want %q", got.result.Stop, types.RunStopFinal)
+	}
+	if got.result.Undelivered != 0 {
+		t.Errorf("a continued run reports %d undelivered", got.result.Undelivered)
+	}
+
+	<-requests // the answer that was interrupted
+	second := <-requests
+	if len(second.Messages) < 2 {
+		t.Fatalf("the continuation request has %d messages", len(second.Messages))
+	}
+	tail := second.Messages[len(second.Messages)-2:]
+	if tail[0].Role != types.RoleAssistant || tail[0].Content != "answer one" {
+		t.Errorf("message before the steer = %+v, want the first answer", tail[0])
+	}
+	if tail[1].Role != types.RoleUser || tail[1].Content != "follow up" {
+		t.Errorf("steered message = %+v, want user %q", tail[1], "follow up")
+	}
+
+	want := []struct{ role, content string }{
+		{types.RoleUser, "start"},
+		{types.RoleAssistant, "answer one"},
+		{types.RoleUser, "follow up"},
+		{types.RoleAssistant, "answer two"},
+	}
+	if len(a.History) != len(want) {
+		t.Fatalf("History has %d messages, want %d: %+v", len(a.History), len(want), a.History)
+	}
+	for i, msg := range want {
+		if a.History[i].Role != msg.role || a.History[i].Content != msg.content {
+			t.Errorf("History[%d] = %+v, want %s %q", i, a.History[i], msg.role, msg.content)
+		}
+	}
+}
+
+// TestAContinuedRunStillStopsAtTheStepLimit: the continuation consumes a step,
+// so the existing cap still ends the run; the forced summary call carries the
+// steering message.
+func TestAContinuedRunStillStopsAtTheStepLimit(t *testing.T) {
+	firstCall := make(chan struct{})
+	release := make(chan struct{})
+	var calls int32
+	var summary types.ChatRequest
+	provider := &MockProvider{ChatFunc: func(_ context.Context, req types.ChatRequest) (*types.ChatResponse, error) {
+		if atomic.AddInt32(&calls, 1) == 1 {
+			close(firstCall)
+			<-release
+			return &types.ChatResponse{Content: "answer one"}, nil
+		}
+		summary = req
+		return &types.ChatResponse{Content: "summary"}, nil
+	}}
+	a := New(provider)
+	a.MaxSteps = 1
+
+	done := make(chan runEnded, 1)
+	go func() {
+		res, err := a.RunWithOutcome(context.Background(), "start", nil)
+		done <- runEnded{result: res, err: err}
+	}()
+	<-firstCall
+	if !a.Steer("keep going") {
+		t.Fatal("a steer during the answer was refused")
+	}
+	close(release)
+
+	got := <-done
+	if got.err != nil {
+		t.Fatalf("Run: %v", got.err)
+	}
+	if got := atomic.LoadInt32(&calls); got != 2 {
+		t.Errorf("provider calls = %d, want the answer and the forced summary", got)
+	}
+	if got.result.Stop != types.RunStopStepLimit {
+		t.Errorf("Stop = %q, want %q", got.result.Stop, types.RunStopStepLimit)
+	}
+	if len(summary.Messages) == 0 || summary.Messages[len(summary.Messages)-1].Content != "keep going" {
+		t.Errorf("the summary call did not carry the steer: %+v", summary.Messages)
+	}
+	want := []struct{ role, content string }{
+		{types.RoleUser, "start"},
+		{types.RoleAssistant, "answer one"},
+		{types.RoleUser, "keep going"},
+		{types.RoleAssistant, "summary"},
+	}
+	if len(a.History) != len(want) {
+		t.Fatalf("History has %d messages, want %d: %+v", len(a.History), len(want), a.History)
+	}
+	for i, msg := range want {
+		if a.History[i].Role != msg.role || a.History[i].Content != msg.content {
+			t.Errorf("History[%d] = %+v, want %s %q", i, a.History[i], msg.role, msg.content)
+		}
+	}
+}
+
 // TestSteeringIsRefusedWithNoRunToReceiveIt: a steer with nothing to steer is
 // refused, not queued for a later run, so a caller keeps the text.
 func TestSteeringIsRefusedWithNoRunToReceiveIt(t *testing.T) {
@@ -117,32 +265,52 @@ func TestSteeringIsRefusedWithNoRunToReceiveIt(t *testing.T) {
 	}
 }
 
-// TestASteerThatMissedTheLastStepIsKeptForTheNextTurn: a message that arrives
-// after the last provider call cannot reach this run's model, so the run keeps
-// it in History and the next run reads it before its own prompt rather than
-// losing what the user typed.
-func TestASteerThatMissedTheLastStepIsKeptForTheNextTurn(t *testing.T) {
+// lateSteerStore queues one steer while the turn is being written. That is the
+// last moment a message can arrive: the loop has already checked for a pending
+// steering message, so this one cannot be delivered by the run that is closing.
+type lateSteerStore struct {
+	steer func()
+}
+
+func (s *lateSteerStore) Append(types.Message) error { return nil }
+
+func (s *lateSteerStore) Flush() error {
+	if s.steer != nil {
+		steer := s.steer
+		s.steer = nil
+		steer()
+	}
+	return nil
+}
+
+// TestASteerThatMissedTheLastBoundaryIsKeptForTheNextTurn: a message that
+// arrives after the last delivery check cannot reach this run's model, so the
+// run keeps it in History and the next run reads it before its own prompt
+// rather than losing what the user typed.
+func TestASteerThatMissedTheLastBoundaryIsKeptForTheNextTurn(t *testing.T) {
 	var a *Agent
 	var captured types.ChatRequest
 	first := true
 	provider := &MockProvider{ChatFunc: func(_ context.Context, req types.ChatRequest) (*types.ChatResponse, error) {
 		if first {
 			first = false
-			if !a.Steer("arrived too late") {
-				t.Error("a steer inside the last provider call was refused")
-			}
 			return &types.ChatResponse{Content: "first answer"}, nil
 		}
 		captured = req
 		return &types.ChatResponse{Content: "second answer"}, nil
 	}}
 	a = New(provider)
+	a.SessionStore = &lateSteerStore{steer: func() {
+		if !a.Steer("arrived too late") {
+			t.Error("a steer while the turn was being written was refused")
+		}
+	}}
 	res, err := a.RunWithOutcome(context.Background(), "first", nil)
 	if err != nil {
 		t.Fatalf("first run: %v", err)
 	}
 	if res.Undelivered != 1 {
-		t.Errorf("Undelivered = %d, want 1 for the steer that missed the last call", res.Undelivered)
+		t.Errorf("Undelivered = %d, want 1 for the steer that missed the last delivery", res.Undelivered)
 	}
 	if len(a.History) != 3 {
 		t.Fatalf("History has %d messages, want prompt, answer and the late steer", len(a.History))
