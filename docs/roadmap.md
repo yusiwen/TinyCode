@@ -47,11 +47,12 @@ finished capability.
 
 **Next, by the reading order**: the first half of that order has been delivered — C4 (the hooks bundle),
 C5, C3, C6 and F1 all landed after it was written — so it is a record of the order, not a plan. What is
-left is the thirteen *Not started* entries: F5 and F6 first (both are consequences of F1's own numbers and
-neither spends money to diagnose), then the larger D and E items, then G1/G2. B4 is **not** next: it was
-measured on 2026-10-28 and the injected map lost, so it reopens only under the three conditions its entry
-names — the first of which, *a corpus that defeats the baseline*, is what F5 and the step-budget ablation
-are about.
+left is the twelve *Not started* entries plus H4's S4
+([#431](https://github.com/yusiwen/TinyCode/issues/431)), the one entry in progress: F5, F6 and F7 first
+— all three are consequences of F1's own numbers and none of them spends money to diagnose — then the
+larger D and E items, then G1/G2. B4 is **not** next: it was measured on 2026-10-28 and the injected map
+lost, so it reopens only under the three conditions its entry names — the first of which, *a corpus that
+defeats the baseline*, is what F5 and the step-budget ablation are about.
 
 ### Status by entry
 
