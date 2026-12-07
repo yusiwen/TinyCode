@@ -334,6 +334,20 @@ func isAvailable(name string) bool {
 	return err == nil
 }
 
+// searchRungFailure decides what a rung that failed means for the search. Exit
+// 1 with nothing on stderr is the tool's own "searched, nothing matched", and
+// the ladder takes it as the answer. Exit 1 *with* stderr is not: a wrapper
+// that cannot run reports its reason there and exits 1 as well (mise's rg shim
+// under a redirected HOME does exactly that), so reading it as "no matches"
+// stopped the ladder on a rung that never searched (issue #400). Anything else
+// is a plain failure.
+func searchRungFailure(tool string, err error, stderr string) (string, error) {
+	if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 1 && stderr == "" {
+		return "No matches found.", nil
+	}
+	return "", fmt.Errorf("%s failed: %w\n%s", tool, err, stderr)
+}
+
 // searchWithRG uses ripgrep (fastest).
 func searchWithRG(ctx context.Context, pattern, searchPath, glob string) (string, error) {
 	args := []string{"--line-number", "--heading", "--color", "never"}
@@ -349,11 +363,7 @@ func searchWithRG(ctx context.Context, pattern, searchPath, glob string) (string
 
 	err := cmd.Run()
 	if err != nil {
-		// ripgrep exits with code 1 when no matches found — not an error
-		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {
-			return "No matches found.", nil
-		}
-		return "", fmt.Errorf("rg failed: %w\n%s", err, stderr.String())
+		return searchRungFailure("rg", err, stderr.String())
 	}
 
 	if stdout.Len() == 0 {
@@ -378,10 +388,7 @@ func searchWithGrep(ctx context.Context, pattern, searchPath, glob string) (stri
 
 	err := cmd.Run()
 	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok && exitErr.ExitCode() == 1 {
-			return "No matches found.", nil
-		}
-		return "", fmt.Errorf("grep failed: %w\n%s", err, stderr.String())
+		return searchRungFailure("grep", err, stderr.String())
 	}
 
 	if stdout.Len() == 0 {
