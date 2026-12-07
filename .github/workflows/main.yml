@@ -230,8 +230,10 @@ jobs:
       # Provides a Chrome for Testing binary on PATH, which findBrowser picks up.
       # The smoke test drives both browser paths through the filtering proxy
       # against a loopback page and asserts the proxy was used.
+      # v2 declares `using: node24`; v1 targeted Node 20 and made every run
+      # carry a deprecation annotation (issue #427).
       - name: Set up Chrome
-        uses: browser-actions/setup-chrome@v1
+        uses: browser-actions/setup-chrome@v2
         id: setup-chrome
 
       - name: Browser smoke test
@@ -256,8 +258,10 @@ jobs:
 
       # Provides a Chrome for Testing binary on PATH, which tool.FindBrowser
       # picks up for the frame screenshots.
+      # v2 declares `using: node24`; v1 targeted Node 20 and made every run
+      # carry a deprecation annotation (issue #427).
       - name: Set up Chrome
-        uses: browser-actions/setup-chrome@v1
+        uses: browser-actions/setup-chrome@v2
 
       # The golden frames and the headless program driver run in the `ci` job
       # without any of this. This job is the only place the real binary is
