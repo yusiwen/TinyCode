@@ -217,6 +217,71 @@ func TestSearchLadderFallsThroughToThePortableSearch(t *testing.T) {
 	}
 }
 
+// TestSearchLadderTreatsExitOneWithStderrAsAFailure is the gate of issue #400:
+// a wrapper that cannot run reports exit 1 *and* a reason on stderr — mise's
+// `rg` shim under a redirected HOME does exactly that — while a silent exit 1
+// is ripgrep's "no matches". The first must fall through to the portable walk;
+// the second must stay the answer, because otherwise the ladder searches the
+// same tree again for a tool that did search. PATH holds only the fake, so the
+// fall-through lands on the Go walk.
+func TestSearchLadderTreatsExitOneWithStderrAsAFailure(t *testing.T) {
+	previousRoot := DefaultSandbox.ProjectRoot
+	DefaultSandbox.ProjectRoot = ""
+	t.Cleanup(func() { DefaultSandbox.ProjectRoot = previousRoot })
+
+	tree := t.TempDir()
+	if err := os.WriteFile(filepath.Join(tree, "a.go"), []byte("package main\nfunc needle() {}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	fakeSearcher(t, "rg", "exit1-stderr")
+	result, err := SearchFiles().Execute(context.Background(), map[string]any{
+		"pattern": "needle",
+		"path":    tree,
+	})
+	if err != nil {
+		t.Fatalf("a rung that reported a failure must not fail the search: %v", err)
+	}
+	if !strings.Contains(result, "Found 1 matches in 1 files") {
+		t.Errorf("result = %q, want the portable search's summary", firstLine(result))
+	}
+
+	fakeSearcher(t, "rg", "exit1-silent")
+	result, err = SearchFiles().Execute(context.Background(), map[string]any{
+		"pattern": "needle",
+		"path":    tree,
+	})
+	if err != nil {
+		t.Fatalf("a silent exit 1 must not be an error: %v", err)
+	}
+	if result != "No matches found." {
+		t.Errorf("result = %q, want the no-match message", result)
+	}
+}
+
+// TestSearchWithGrepTreatsExitOneWithStderrAsAFailure pins the same contract on
+// the grep rung: it shares searchRungFailure, and a grep shim that cannot run
+// would otherwise answer "no matches" for the whole ladder.
+func TestSearchWithGrepTreatsExitOneWithStderrAsAFailure(t *testing.T) {
+	fakeSearcher(t, "grep", "exit1-stderr")
+	_, err := searchWithGrep(context.Background(), "needle", t.TempDir(), "")
+	if err == nil {
+		t.Fatal("exit 1 with stderr must be a failure, not \"no matches\"")
+	}
+	if !strings.Contains(err.Error(), "grep failed") || !strings.Contains(err.Error(), "cannot read its configuration") {
+		t.Errorf("error = %v, want it to name grep and carry stderr", err)
+	}
+
+	fakeSearcher(t, "grep", "exit1-silent")
+	out, err := searchWithGrep(context.Background(), "needle", t.TempDir(), "")
+	if err != nil {
+		t.Fatalf("a silent exit 1 must not be an error: %v", err)
+	}
+	if out != "No matches found." {
+		t.Errorf("result = %q, want the no-match message", out)
+	}
+}
+
 // firstLine keeps a failure message readable when the result is a whole file.
 func firstLine(s string) string {
 	if i := strings.IndexByte(s, '\n'); i >= 0 {
