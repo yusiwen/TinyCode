@@ -20,7 +20,7 @@ for the branch-handling gaps, and C9 was recorded on 2026-12-01 when the write g
 | :--- | ---: | :--- |
 | Delivered | 32 | the entry's **Picked up** line names the issue that landed it |
 | Refuted | 1 | E5 — the capability exists, recorded so it is not re-filed |
-| In progress | 1 | H4's S1 is delivered; the rest of H4 is recorded and not started |
+| In progress | 1 | H4's S1–S3 are delivered; S4 is filed (#431) and not started |
 | Not started | 12 | verified gaps; F5, F6 and F7 name a filed issue, the other nine have none |
 | **Total** | **46** | counted by the command below the table |
 
@@ -34,8 +34,9 @@ grep -Ec '^[|] [A-H][0-9] [|] .* [|] (Delivered —|Refuted|In progress|Not star
 # 46
 ```
 
-**Open work**: H4's S1 is delivered and the rest of H4 is recorded but not started, so nothing else on
-this roadmap is picked up. Off-roadmap work still open is
+**Open work**: H4's S1–S3 are delivered; S4 is filed as
+[#431](https://github.com/yusiwen/TinyCode/issues/431) and not started, so nothing else on this roadmap
+is picked up. Off-roadmap work still open is
 [#302](https://github.com/yusiwen/TinyCode/issues/302) — B1's remaining slice, the Hindsight adapter's
 contract against a real deployment. Steering input while a run streams
 ([#269](https://github.com/yusiwen/TinyCode/issues/269)) landed on 2026-12-06; it was never a roadmap
@@ -101,7 +102,7 @@ are about.
 | H1 | No i18n | Delivered — #350 |
 | H2 | Command checks are heuristics, not a boundary | Delivered — #352 |
 | H3 | No branch visualisation | Delivered — #347 |
-| H4 | Branch handling ends at the split: no address, no CLI, no re-parent, no reach | In progress — #372 S1, #379 S2, #381 S3 delivered 2026-11-29 |
+| H4 | Branch handling ends at the split: no address, no CLI, no re-parent, no reach | In progress — #372 S1, #379 S2, #381 S3 delivered 2026-11-29; #431 S4 filed 2026-12-07 |
 
 ## Provenance and method
 
@@ -1264,8 +1265,10 @@ says how to record and refresh one — and a
   `--compare "<a> <b>"`), **delivered 2026-11-29** over the same `session` calls. Then
   [#381](https://github.com/yusiwen/TinyCode/issues/381) — S3 (`--rename-session` and `--reparent`),
   **delivered 2026-11-29**: a rename moves the file, rewrites the id and re-links every child, and a
-  re-parent records a new link and fork point without rewriting a transcript. S4 is recorded here and
-  has no issue; it gets one when E2 makes it reachable.
+  re-parent records a new link and fork point without rewriting a transcript. S4 is
+  [#431](https://github.com/yusiwen/TinyCode/issues/431), **filed 2026-12-07** once E2 made the
+  directory reachable; the TUI-side prerequisite is
+  [#430](https://github.com/yusiwen/TinyCode/issues/430).
 - **Gap**: a branch can only be taken at the newest message, and only from inside the terminal UI; the
   link a fork writes cannot be corrected afterwards, and a session directory cannot be shared between
   machines. The storage layer is not the limit — `Store.Fork` already accepts any fork point — so S1 is
@@ -1288,12 +1291,18 @@ says how to record and refresh one — and a
   records a new link and fork point. Both refuse a taken or illegal id, self-parenting, a cycle and a
   point outside the parent's messages before writing anything, and neither rewrites a transcript — a
   disagreement with the new link is what `/compare` reports.
-- **S4 — reach**: a session directory more than one machine can use. Depends on E2; it is not part of
-  E2 because the forest, the ids and the fork point are session concerns.
+- **S4 — reach** (**filed 2026-12-07**,
+  [#431](https://github.com/yusiwen/TinyCode/issues/431)): a session directory more than one machine can
+  use. E2 delivered the read and run halves over the service; S4 adds the write half — `session:write`
+  with fork, rename and re-parent endpoints, a store-wide lock for structural edits, and a refusal while
+  a run is in flight. The supported topology is one host owning the directory and other machines going
+  through `serve`; a network-mounted session directory is recorded as not supported, because the store's
+  exclusion is a local advisory lock taken per flush, not a run-scoped lease. It is not part of E2
+  because the forest, the ids and the fork point are session concerns.
 - **Not planned**: merging two transcripts. A conversation has no merge semantics — no base to
   three-way merge against and no conflict to resolve — so S3 (re-parenting) is what was implementable,
   and it is delivered. Recorded so the boundary is not re-filed as a gap.
-- **Effort** (estimates, not measured): S1 ~½ d; S2 ~1 d; S3 ~1 d; S4 unknown until E2 exists.
+- **Effort** (estimates, not measured): S1 ~½ d; S2 ~1 d; S3 ~1 d; S4 ~2 d with E2 delivered.
 
 ---
 
