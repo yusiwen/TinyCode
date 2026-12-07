@@ -44,12 +44,11 @@ reason before reporting green.
 - **A terminal-UI change is not done until its picture has been looked at.** The
   golden proves the text did not change; only the image shows it is right. Procedure:
   [docs/tui-verification.md](docs/tui-verification.md).
-- **CI gates on no *new* annotations**, not on zero. Measured 2026-12-07 at
-  `77264ed` (12 check-runs): ten jobs carry none; `browser` and `tui-visual`
-  carry one each: `setup-chrome@v1`'s Node 20 warning (issue #427). The
-  `ubuntu-latest` migration notice this rule used to count is no longer
-  emitted after the Ubuntu 26.04 rollout; a future label migration will add a
-  new one, so re-measure the baseline instead of restoring an old number.
+- **CI gates on no *new* annotations**, not on zero. The measured baseline is
+  zero: 12 check-runs on 2026-12-07, none with an annotation, after
+  `setup-chrome` moved to v2. Runner-image and action notices change without a
+  commit here — the `ubuntu-latest` migration notice this rule once counted is
+  one — so re-measure before treating a new annotation as a defect.
 - **Go conventions**: imports grouped stdlib → third-party → internal; errors wrapped
   as `fmt.Errorf("context: %w", err)` with a lowercase message; config struct tags
   `json:"field_name,omitempty"`; a `_test.go` beside its source; no external code

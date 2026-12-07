@@ -140,7 +140,7 @@ the walkthrough.
 - **main.yml jobs**: `ci` (build, gofmt gate, vet, tests, `-race`, repeated run), `lsp` (real gopls), `browser` (real Chromium), `tui-visual` (frame PNGs + the built binary on a PTY), `cross` (linux/amd64, linux/arm64, darwin/arm64 build + vet) and `staticcheck`
 - **Makefile improvements**: test target preserves exit code with pass/fail message; releases target cross-compiles all platforms + .tar.gz archives
 - **1625 test functions + 10 fuzz targets** across the repository — the main module plus the evaluation corpora, with `tuiprobe/` a nested module the command below excludes — counted with `find . -name '*_test.go' -not -path './tuiprobe/*' -print0 | xargs -0 grep -h '^func Test' | wc -l` and `grep -rn '^func Fuzz' --include=*_test.go . | wc -l`; the command is part of the record, and `CODEBASE.md` → Testing lists every count with its measurement
-- **Annotations**: measured 2026-12-07 at `77264ed` (12 check-runs), ten jobs carry none and `browser` + `tui-visual` carry one each — `browser-actions/setup-chrome@v1`'s Node 20 deprecation warning, cleared by setup-chrome v2 (issue #427); the gate is no *new* annotations, not zero, and the `ubuntu-latest` migration notice is not counted because it left with the Ubuntu 26.04 rollout
+- **Annotations**: zero — measured on 2026-12-07 across 12 check-runs, none with an annotation (the only two used to be `browser-actions/setup-chrome@v1`'s Node 20 warning, gone with the v2 bump); the gate stays no *new* annotations rather than zero, because runner-image and action notices change without a commit here, so a new one is re-measured rather than assumed to be a defect
 
 ### Running the checks locally
 
