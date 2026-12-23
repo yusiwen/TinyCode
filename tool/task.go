@@ -39,6 +39,10 @@ type TaskToolDeps struct {
 	// otherwise would report a number that cannot be computed.
 	BudgetTokensPerRun     int
 	BudgetTokensPerSession int
+	// MaxConsecutiveEmpty is copied to every sub-agent so the loop's
+	// empty-response bound does not change on delegation. Zero means the loop
+	// default (2).
+	MaxConsecutiveEmpty int
 	// PriceTable is the declared rate table sub-agents price against, so a
 	// delegated call is accounted the same way as one the parent made. Nil
 	// prices nothing, which is reported as an unknown cost rather than as zero.
@@ -162,6 +166,7 @@ func TaskTool(deps *TaskToolDeps) agent.Tool {
 			sub.SessionStore = nil
 			sub.BudgetTokensPerRun = deps.BudgetTokensPerRun
 			sub.BudgetTokensPerSession = deps.BudgetTokensPerSession
+			sub.MaxConsecutiveEmpty = deps.MaxConsecutiveEmpty
 			sub.PriceTable = deps.PriceTable
 			if deps.ParentRun != nil {
 				sub.TrajectoryParent = deps.ParentRun()

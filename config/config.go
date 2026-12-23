@@ -51,6 +51,13 @@ type ProviderRecordConfig struct {
 	// takes the target route's default when the request leaves them nil.
 	Temperature *float64 `json:"temperature,omitempty"`
 	Seed        *int     `json:"seed,omitempty"`
+	// MaxTokens is this route's completion cap. Zero means unset: the request's
+	// own value wins, then this, then the 4096 fallback. MaxTokensCeiling bounds
+	// the cap a retry after an empty response may grow to; zero means 4× the
+	// resolved cap. No provider-side limit is known, so a ceiling is the only
+	// clamp the harness can apply.
+	MaxTokens        int `json:"max_tokens,omitempty"`
+	MaxTokensCeiling int `json:"max_tokens_ceiling,omitempty"`
 	// PromptCache tells this route how to cache its prompt prefix (roadmap A4).
 	// Absent means "send no cache hints": DeepSeek, OpenAI and Gemini cache a
 	// stable prefix automatically, while Anthropic-style routes only cache what
@@ -569,6 +576,8 @@ type AgentOverride struct {
 	// agent. Nil is unset; a pointer to zero is an explicit zero.
 	Temperature *float64 `json:"temperature,omitempty"`
 	Seed        *int     `json:"seed,omitempty"`
+	// MaxTokens overrides the route's completion cap for this agent.
+	MaxTokens int `json:"max_tokens,omitempty"`
 	// Permissions replaces the agent's built-in ruleset when set (last match
 	// wins, like the built-in rules). It takes precedence over
 	// allowed_tools/denied_tools.
@@ -714,6 +723,9 @@ type Config struct {
 	// Context window and compression
 	ContextLength        int `json:"context_length,omitempty"`
 	CompressionThreshold int `json:"compression_threshold,omitempty"`
+	// MaxConsecutiveEmpty is how many consecutive empty responses end a run.
+	// Zero means the built-in default (2): one retry is allowed.
+	MaxConsecutiveEmpty int `json:"max_consecutive_empty,omitempty"`
 
 	// Web search backends
 	SearXNGURL string `json:"searxng_url,omitempty"`
@@ -910,6 +922,9 @@ func merge(dst, src Config) Config {
 	}
 	if src.ShowThinking != nil {
 		dst.ShowThinking = src.ShowThinking
+	}
+	if src.MaxConsecutiveEmpty > 0 {
+		dst.MaxConsecutiveEmpty = src.MaxConsecutiveEmpty
 	}
 	if src.Verbose != nil {
 		dst.Verbose = src.Verbose
@@ -1174,6 +1189,9 @@ func merge(dst, src Config) Config {
 		}
 		if override.Seed != nil {
 			existing.Seed = override.Seed
+		}
+		if override.MaxTokens > 0 {
+			existing.MaxTokens = override.MaxTokens
 		}
 		if override.Permissions != nil {
 			existing.Permissions = override.Permissions

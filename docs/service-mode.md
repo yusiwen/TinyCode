@@ -127,7 +127,7 @@ data: {"v":1,"run_id":"run-3f2a9c11","seq":7,"ts":"2026-11-30T10:00:00Z","type":
 
 - `seq` starts at 1 per run and is monotonic; it is also the SSE `id`, so a client can tell a gap from
   a quiet run. `run.end` is always the last event, and its `stop_reason` is one of E4's
-  (`final`, `budget`, `blocked`, `step_limit`, `cancelled`, `error`) — one vocabulary for a run,
+  (`final`, `budget`, `blocked`, `step_limit`, `cancelled`, `error`, `empty_response`) — one vocabulary for a run,
   whether it is read from the stream or from the trajectory.
 - `call_id` is unique within a run: the agent's tool event carries the provider's own id, which two
   backends repeat (Gemini and Ollama name a call by its function), so the adapter builds the wire id

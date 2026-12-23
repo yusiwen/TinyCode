@@ -77,7 +77,7 @@ type Agent struct {
 
 	SystemPrompt    string
 	MaxSteps        int
-	MaxTokens       int
+	MaxTokens       int                    // 0 means unset: the route default, then 4096 applies
 	Verbose         bool                   // when true, print detailed tool results
 	ShowThinking    bool                   // when true, display reasoning_content from thinking mode
 	StreamCallbacks *types.StreamCallbacks // optional streaming callbacks (TUI mode)
@@ -93,6 +93,9 @@ type Agent struct {
 	// flight; BudgetTokensPerSession covers every run this Agent has served.
 	BudgetTokensPerRun     int
 	BudgetTokensPerSession int
+	// MaxConsecutiveEmpty is how many consecutive empty responses end the run.
+	// Zero means the built-in default (2): one retry is allowed.
+	MaxConsecutiveEmpty int
 
 	// runUsage is UsageTotal restricted to the run in flight, reset by each Run.
 	runUsage types.Usage
@@ -100,6 +103,10 @@ type Agent struct {
 	// runFailures counts, per exact tool call, how many times it has failed in the
 	// run in flight. See callRefused: a fresh prompt is a fresh start.
 	runFailures map[string]int
+	// runEmptyCalls counts the empty responses this run paid for. It is part
+	// of the record's llm.call outcome vocabulary, so a summary call that came
+	// back empty counts the same as one in the loop.
+	runEmptyCalls int
 
 	// Steering is user input that arrived while the run was in flight
 	// (issue #269). The loop drains it at a step boundary and sends it as a
@@ -263,6 +270,9 @@ func (a *Agent) recordCall(cb *types.StreamCallbacks, resp *types.ChatResponse, 
 		case resp.Content == "":
 			callOutcome = trajectoryOutcomeEmpty
 		}
+		if callOutcome == trajectoryOutcomeEmpty {
+			a.runEmptyCalls++
+		}
 		a.trajRun.LLMCall(step, a.now().Sub(startedAt), ttft, callOutcome, spend, reported, &event,
 			resp.Route, resp.Model, resp.Sent)
 	}
@@ -346,8 +356,7 @@ func New(provider LLMProvider) *Agent {
 			"per request — plan which files to read strategically. " +
 			"Use bash (tree/find) to explore project structure first, " +
 			"then read only the key files needed to answer.",
-		MaxSteps:  20,
-		MaxTokens: 4096,
+		MaxSteps: 20,
 	}
 }
 
@@ -362,6 +371,16 @@ func (a *Agent) getModel() string {
 		return a.Config.Model
 	}
 	return ""
+}
+
+// requestedMaxTokens is the completion cap the agent tells the provider about.
+// Zero is "unset": the provider picks its route default, then 4096. The config
+// override wins over the runtime field, the way MaxSteps does.
+func (a *Agent) requestedMaxTokens() int {
+	if a.Config != nil && a.Config.MaxTokens > 0 {
+		return a.Config.MaxTokens
+	}
+	return a.MaxTokens
 }
 
 // getRoute returns the configured route this agent's calls go to, or empty when
@@ -579,6 +598,15 @@ const (
 	stopReasonCancelled        = "ctx_cancelled"
 )
 
+// defaultMaxConsecutiveEmpty is the out-of-the-box bound on consecutive empty
+// responses: one retry is allowed, then the run stops with empty_response.
+const defaultMaxConsecutiveEmpty = 2
+
+// emptyResponseDirective replaces the old assistant placeholder. A user-role
+// note changes the request the model sees without pretending the model said it.
+const emptyResponseDirective = "Your last response spent the whole completion budget on reasoning " +
+	"and returned nothing. Call a tool or give the final answer now."
+
 // stopReasonError tags an error with the class a record reports. The message
 // stays exactly the wrapped error's, so callers and logs see no change.
 type stopReasonError struct {
@@ -651,6 +679,7 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 	// provider call so text typed while the run is still building its context
 	// reaches the first request (issue #269).
 	a.beginSteering()
+	a.runEmptyCalls = 0
 
 	// A run is recorded from its first instant, so the file's duration covers
 	// everything it did — compression included — rather than only the model
@@ -694,6 +723,8 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 		}
 		var details RunEndDetails
 		details.Reason = reason
+		emptyCalls := a.runEmptyCalls
+		details.EmptyCalls = &emptyCalls
 		if runErr != nil && a.trajRun != nil && a.trajRun.trajectory != nil &&
 			a.trajRun.trajectory.capture == TrajectoryCaptureFull {
 			text := boundedUTF8(runErr.Error(), runEndErrorBytes)
@@ -764,6 +795,11 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 	outcome.turn = []types.Message{{Role: types.RoleUser, Content: prompt, Images: images}}
 
 	samplingPlan := a.samplingPlan()
+	maxConsecutiveEmpty := a.MaxConsecutiveEmpty
+	if maxConsecutiveEmpty <= 0 {
+		maxConsecutiveEmpty = defaultMaxConsecutiveEmpty
+	}
+	consecutiveEmpty := 0
 	step := 0
 	// Resolve max steps from config, falling back to Agent.MaxSteps
 	maxSteps := a.MaxSteps
@@ -900,10 +936,11 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 		resp, err := provider.Chat(ctx, types.ChatRequest{
 			Messages:        messages,
 			Tools:           toolDefs,
-			MaxTokens:       a.MaxTokens,
+			MaxTokens:       a.requestedMaxTokens(),
 			Model:           a.getModel(),
 			Temperature:     samplingPlan.Temperature,
 			Seed:            samplingPlan.Seed,
+			EmptyRetries:    consecutiveEmpty,
 			StreamCallbacks: callbacks,
 		})
 		if err != nil {
@@ -923,15 +960,26 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 			// Degenerate case: empty content with no tool calls
 			// LLM spent all tokens on reasoning and produced nothing.
 			if resp.Content == "" {
-				tlog.Warn("agent.loop", "empty_response", "step", step, "mode", a.agentPrefix(), "reasoning_len", len(resp.ReasoningContent))
-				// Continue the loop to retry rather than returning empty
+				consecutiveEmpty++
+				tlog.Warn("agent.loop", "empty_response", "step", step, "mode", a.agentPrefix(),
+					"reasoning_len", len(resp.ReasoningContent), "consecutive", consecutiveEmpty,
+					"max", maxConsecutiveEmpty)
+				if consecutiveEmpty >= maxConsecutiveEmpty {
+					// The bound stops the spend with a class of its own rather than
+					// letting the step budget decide where the clock ran out.
+					outcome.stop = trajectoryStopEmpty
+					return RunResult{}, nil
+				}
+				// The request must change, never be re-sent unchanged: a directive
+				// names the failure and asks for an action.
 				messages = append(messages, types.Message{
-					Role:    types.RoleAssistant,
-					Content: "(model produced no output after thinking)",
+					Role:    types.RoleUser,
+					Content: emptyResponseDirective,
 				})
 				step++
 				continue
 			}
+			consecutiveEmpty = 0
 
 			tlog.Info("agent.loop", "answer", "step", step, "mode", a.agentPrefix(), "resp_len", len(resp.Content))
 			a.ContentStreamed = true
@@ -968,6 +1016,7 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 			outcome.turnRecorded = a.recordTurn(outcome.turn)
 			return RunResult{Answer: resp.Content}, nil
 		}
+		consecutiveEmpty = 0
 
 		// Multiple tool calls in one step
 		toolCalls := resp.ToolCalls
@@ -1310,7 +1359,7 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 	resp, err := provider.Chat(ctx, types.ChatRequest{
 		Messages:        messages,
 		Tools:           nil, // no tools — LLM must output text only
-		MaxTokens:       a.MaxTokens,
+		MaxTokens:       a.requestedMaxTokens(),
 		Model:           a.getModel(),
 		Temperature:     samplingPlan.Temperature,
 		Seed:            samplingPlan.Seed,

@@ -88,6 +88,7 @@ func New(s Settings) (*Built, error) {
 	}
 	// Cumulative token budgets (0 = unlimited, the default).
 	ag.BudgetTokensPerRun, ag.BudgetTokensPerSession = s.Config.TokenBudgets()
+	ag.MaxConsecutiveEmpty = s.Config.MaxConsecutiveEmpty
 	// Declared prices price a call whose route reported no charge. An
 	// empty table prices nothing, which the agent reports as an unknown
 	// cost rather than as zero. A malformed schedule is fatal here: see
@@ -322,6 +323,7 @@ func New(s Settings) (*Built, error) {
 		// Sub-agents enforce the same limits against their own spend.
 		BudgetTokensPerRun:     ag.BudgetTokensPerRun,
 		BudgetTokensPerSession: ag.BudgetTokensPerSession,
+		MaxConsecutiveEmpty:    ag.MaxConsecutiveEmpty,
 		PriceTable:             ag.PriceTable,
 		ParentRun:              ag.CurrentRun,
 		GetAgentConfig: func(name string) *agent.AgentConfig {

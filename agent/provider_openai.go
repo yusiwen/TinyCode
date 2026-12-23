@@ -299,10 +299,11 @@ func (p *OpenAIProvider) Chat(ctx context.Context, req types.ChatRequest) (*type
 		model = req.Model
 	}
 	temperature, seed := p.samplingFor(req)
+	maxTokens := p.maxTokensFor(req)
 	bodyMap := map[string]any{
 		"model":      model,
 		"messages":   rawMsgs,
-		"max_tokens": req.MaxTokens,
+		"max_tokens": maxTokens,
 	}
 	if temperature != nil {
 		bodyMap["temperature"] = *temperature
@@ -352,7 +353,7 @@ func (p *OpenAIProvider) Chat(ctx context.Context, req types.ChatRequest) (*type
 			// failed over to this provider, and pricing must follow the route
 			// that answered (roadmap A5, S2).
 			resp.Route, resp.Model = p.route, model
-			resp.Sent = sentSampling(temperature, seed)
+			resp.Sent = sentParams(maxTokens, temperature, seed)
 			return resp, nil
 		}
 		lastErr = err

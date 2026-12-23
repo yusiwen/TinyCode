@@ -877,6 +877,9 @@ func validateBackendOptions(typ, label string, policy agent.PromptCachePolicy, p
 	if pc.ThinkingBudgetTokens < 0 {
 		return fmt.Errorf("provider %q: thinking_budget_tokens must not be negative", label)
 	}
+	if pc.MaxTokens < 0 || pc.MaxTokensCeiling < 0 {
+		return fmt.Errorf("provider %q: max_tokens and max_tokens_ceiling must not be negative", label)
+	}
 	if pc.ThinkingBudgetTokens > 0 {
 		switch typ {
 		case "anthropic", "gemini", "bedrock":
@@ -1045,8 +1048,10 @@ func buildProviderRegistry(cfg *config.Config, apiKey, model, baseURL string) (*
 			SetGenerationSettings(agent.GenerationSettings)
 		}); ok {
 			gs.SetGenerationSettings(agent.GenerationSettings{
-				Temperature: pc.Temperature,
-				Seed:        pc.Seed,
+				MaxTokens:        pc.MaxTokens,
+				MaxTokensCeiling: pc.MaxTokensCeiling,
+				Temperature:      pc.Temperature,
+				Seed:             pc.Seed,
 			})
 		}
 

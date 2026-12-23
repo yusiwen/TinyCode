@@ -286,7 +286,7 @@ func (p *BedrockProvider) Chat(ctx context.Context, req types.ChatRequest) (*typ
 		if err == nil {
 			resp.Route, resp.Model = p.route, model
 			temperature, _ := p.samplingFor(req)
-			resp.Sent = sentSampling(temperature, nil)
+			resp.Sent = sentParams(p.maxTokensFor(req), temperature, nil)
 			return resp, nil
 		}
 		lastErr = err
@@ -315,9 +315,7 @@ func (p *BedrockProvider) requestBody(req types.ChatRequest) ([]byte, error) {
 	if seed != nil {
 		return nil, fmt.Errorf("bedrock: seed is not supported by the Converse inferenceConfig")
 	}
-	if req.MaxTokens > 0 || temperature != nil {
-		out.InferenceConfig = &bedrockInferenceConfig{MaxTokens: req.MaxTokens, Temperature: temperature}
-	}
+	out.InferenceConfig = &bedrockInferenceConfig{MaxTokens: p.maxTokensFor(req), Temperature: temperature}
 
 	if len(req.Tools) > 0 {
 		tools := make([]bedrockTool, len(req.Tools))

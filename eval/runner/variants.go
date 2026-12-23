@@ -28,6 +28,9 @@ type variantSpec struct {
 	// Pointers because an explicit zero is a real setting, distinct from unset.
 	Temperature *float64 `json:"temperature,omitempty"`
 	Seed        *int     `json:"seed,omitempty"`
+	// MaxTokens overrides the agent's completion cap for this variant; 0 keeps
+	// the agent's or the route's value.
+	MaxTokens int `json:"max_tokens,omitempty"`
 	// MaxTokensPerRun is the hard budget for one attempt; 0 leaves the default.
 	MaxTokensPerRun int `json:"max_tokens_per_run,omitempty"`
 	// RepoMap prepends a symbol digest of the work copy, the treatment arm of the
@@ -87,6 +90,7 @@ func loadVariants(path string) ([]configuration, error) {
 			MaxSteps:        spec.MaxSteps,
 			Temperature:     spec.Temperature,
 			Seed:            spec.Seed,
+			MaxTokens:       spec.MaxTokens,
 			MaxTokensPerRun: spec.MaxTokensPerRun,
 			RepoMap:         spec.RepoMap,
 		})

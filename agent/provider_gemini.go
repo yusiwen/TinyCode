@@ -234,7 +234,7 @@ func (p *GeminiProvider) Chat(ctx context.Context, req types.ChatRequest) (*type
 		if err == nil {
 			resp.Route, resp.Model = p.route, model
 			temperature, seed := p.samplingFor(req)
-			resp.Sent = sentSampling(temperature, seed)
+			resp.Sent = sentParams(p.maxTokensFor(req), temperature, seed)
 			return resp, nil
 		}
 		lastErr = err
@@ -317,9 +317,7 @@ func (p *GeminiProvider) requestBody(req types.ChatRequest) ([]byte, error) {
 	}
 
 	gen := &geminiGenerationConfig{}
-	if req.MaxTokens > 0 {
-		gen.MaxOutputTokens = req.MaxTokens
-	}
+	gen.MaxOutputTokens = p.maxTokensFor(req)
 	gen.Temperature, gen.Seed = p.samplingFor(req)
 	if p.thinkingBudget > 0 {
 		gen.ThinkingConfig = &geminiThinkingConfig{

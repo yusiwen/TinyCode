@@ -95,7 +95,7 @@ were the verdict. Two rows say otherwise:
 So `stop` is a property of the attempt and `solved` is the verdict, and neither derives from the other.
 `reason` says *why* a non-final stop happened. For `error` it is one of `provider_error`, `resolve_error`,
 `step_limit_summary_failed` or `other_error`; for `cancelled` it is `ctx_cancelled`; where the stop is
-already its own cause (`budget`, `blocked`, `step_limit`) it equals the stop. A record written before the
+already its own cause (`budget`, `blocked`, `step_limit`, `empty_response`) it equals the stop. A record written before the
 field existed shows `reason not recorded` for `error` and `cancelled` only. The record's `error` string is
 present only under `capture: full`. `BASELINE.md` has a **Solved with a non-final stop** section listing
 every attempt that passed the grade while stopping non-final, with its reason.
@@ -104,6 +104,13 @@ every attempt that passed the grade while stopping non-final, with its reason.
 attempt may stop `error` (`provider_error`); an unsolved one may stop `final` (a wrong fix). #366's
 `failure_class` owns that outcome classification and does not absorb the reason; roadmap F5 still owns
 using it as evidence about difficulty.
+
+A response with neither text nor a tool call is retried once with a directive and a higher cap: retry k
+sends `min(cap × 2^k, ceiling)`, where `max_tokens_ceiling` bounds it (when unset, 4× the resolved cap),
+and the cap itself resolves as request value → route `max_tokens` → 4096. The second consecutive empty
+(`max_consecutive_empty`, default 2) ends the run with `empty_response` rather than `error` or
+`step_limit`. `run.end.empty_calls` and the report's **Empty calls** column count the calls the attempt
+paid for that returned nothing; a record written before the field existed says `empty not recorded`.
 
 ## The process, measured
 
@@ -301,7 +308,7 @@ TINYCODE_EVAL=1 go run ./eval/runner -variants /tmp/variants.json -repo-tasks ev
 ```
 
 Each variant is written into its work copy as the **product's own** config keys (`agents.<mode>.system_prompt`,
-`.model`, `.max_steps`, `.temperature`, `.seed`), so an experiment cannot exercise a code path a user could
+`.model`, `.max_steps`, `.temperature`, `.seed`, `.max_tokens`), so an experiment cannot exercise a code path a user could
 not reach. The mode picks
 which built-in agent the variant is; the prompt replaces that agent's prompt rather than adding to it.
 

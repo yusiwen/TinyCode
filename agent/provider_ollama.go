@@ -217,6 +217,8 @@ func (p *OllamaProvider) Chat(ctx context.Context, req types.ChatRequest) (*type
 	if seed != nil {
 		apiReq.Options["seed"] = *seed
 	}
+	maxTokens := p.maxTokensFor(req)
+	apiReq.Options["num_predict"] = maxTokens
 
 	if len(ollamaTools) > 0 {
 		apiReq.Tools = ollamaTools
@@ -244,7 +246,7 @@ func (p *OllamaProvider) Chat(ctx context.Context, req types.ChatRequest) (*type
 			// The route and model that served the call, for pricing and the
 			// record when a failover moved it (roadmap A5, S2).
 			resp.Route, resp.Model = p.route, model
-			resp.Sent = sentSampling(temperature, seed)
+			resp.Sent = sentParams(maxTokens, temperature, seed)
 			return resp, nil
 		}
 		lastErr = err

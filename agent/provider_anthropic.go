@@ -256,7 +256,7 @@ func (p *AnthropicProvider) Chat(ctx context.Context, req types.ChatRequest) (*t
 		if err == nil {
 			resp.Route, resp.Model = p.route, model
 			temperature, _ := p.samplingFor(req)
-			resp.Sent = sentSampling(temperature, nil)
+			resp.Sent = sentParams(p.maxTokensFor(req), temperature, nil)
 			return resp, nil
 		}
 		lastErr = err
@@ -298,13 +298,9 @@ func (p *AnthropicProvider) requestBody(model string, req types.ChatRequest) ([]
 		}
 	}
 
-	maxTokens := req.MaxTokens
-	if maxTokens <= 0 {
-		// The Messages API requires the field. The agent sets a default, but a
-		// caller that constructs its own request would otherwise be rejected for
-		// a value the provider can supply.
-		maxTokens = 4096
-	}
+	// The Messages API requires the field; maxTokensFor supplies the route's
+	// default or 4096 when the caller left it unset.
+	maxTokens := p.maxTokensFor(req)
 	temperature, seed := p.samplingFor(req)
 	if seed != nil {
 		return nil, fmt.Errorf("anthropic: seed is not supported by the Messages API")

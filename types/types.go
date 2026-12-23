@@ -86,8 +86,13 @@ type ChatRequest struct {
 	// Temperature and Seed are the sampling settings the caller asks for. A
 	// nil pointer leaves the choice to the route; a pointer to zero is an
 	// explicit zero, which is a different request.
-	Temperature     *float64
-	Seed            *int
+	Temperature *float64
+	Seed        *int
+	// EmptyRetries is how many consecutive empty responses preceded this call.
+	// Providers that resolve a completion cap use it to raise the cap by a
+	// factor of 2 per retry, bounded by the route's ceiling. Zero for a normal
+	// call.
+	EmptyRetries    int
 	StreamCallbacks *StreamCallbacks // optional SSE callbacks for real-time display
 }
 
@@ -161,6 +166,9 @@ const (
 	RunStopStepLimit = "step_limit"
 	RunStopCancelled = "cancelled"
 	RunStopError     = "error"
+	// RunStopEmpty ends a run after the consecutive empty-response bound was
+	// reached; the run did not fail with an error.
+	RunStopEmpty = "empty_response"
 )
 
 // Usage is the token accounting a provider reported for one request.

@@ -26,6 +26,7 @@ const (
 	trajectoryStopStepLimit = types.RunStopStepLimit
 	trajectoryStopCancelled = types.RunStopCancelled
 	trajectoryStopError     = types.RunStopError
+	trajectoryStopEmpty     = types.RunStopEmpty
 )
 
 // What one provider call produced.

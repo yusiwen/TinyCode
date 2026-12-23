@@ -126,6 +126,7 @@ func (mgr *BackgroundTaskManager) Start(ctx context.Context, deps *TaskToolDeps,
 		sub.SessionStore = nil
 		sub.BudgetTokensPerRun = deps.BudgetTokensPerRun
 		sub.BudgetTokensPerSession = deps.BudgetTokensPerSession
+		sub.MaxConsecutiveEmpty = deps.MaxConsecutiveEmpty
 		sub.PriceTable = deps.PriceTable
 		if deps.ParentRun != nil {
 			sub.TrajectoryParent = deps.ParentRun()
