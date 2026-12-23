@@ -93,8 +93,17 @@ were the verdict. Two rows say otherwise:
   eighteen tasks: a harness failure, not a wrong fix.
 
 So `stop` is a property of the attempt and `solved` is the verdict, and neither derives from the other.
-The distinction this page cannot yet make — *why* it failed, as against *whether* it failed — is roadmap
-F5, and it is the reason the corpus's single failure cannot be read as evidence about difficulty.
+`reason` says *why* a non-final stop happened. For `error` it is one of `provider_error`, `resolve_error`,
+`step_limit_summary_failed` or `other_error`; for `cancelled` it is `ctx_cancelled`; where the stop is
+already its own cause (`budget`, `blocked`, `step_limit`) it equals the stop. A record written before the
+field existed shows `reason not recorded` for `error` and `cancelled` only. The record's `error` string is
+present only under `capture: full`. `BASELINE.md` has a **Solved with a non-final stop** section listing
+every attempt that passed the grade while stopping non-final, with its reason.
+
+`reason` classifies the stop; the grade classifies the outcome, and the two are orthogonal. A solved
+attempt may stop `error` (`provider_error`); an unsolved one may stop `final` (a wrong fix). #366's
+`failure_class` owns that outcome classification and does not absorb the reason; roadmap F5 still owns
+using it as evidence about difficulty.
 
 ## The process, measured
 

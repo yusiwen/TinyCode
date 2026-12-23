@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"runtime/debug"
@@ -10,6 +11,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode/utf8"
 
 	"github.com/yusiwen/tinycode/hook"
 	"github.com/yusiwen/tinycode/tlog"
@@ -554,6 +556,60 @@ type RunResult struct {
 	Reason *string
 }
 
+// Why a non-final stop ended a run. A stop that is its own cause carries its
+// own name (budget, blocked, step_limit); these name the causes an error stop
+// can hide. Cancellation gets its own reason as well.
+const (
+	stopReasonResolve          = "resolve_error"
+	stopReasonProvider         = "provider_error"
+	stopReasonStepLimitSummary = "step_limit_summary_failed"
+	stopReasonOther            = "other_error"
+	stopReasonCancelled        = "ctx_cancelled"
+)
+
+// stopReasonError tags an error with the class a record reports. The message
+// stays exactly the wrapped error's, so callers and logs see no change.
+type stopReasonError struct {
+	reason string
+	err    error
+}
+
+func (e *stopReasonError) Error() string { return e.err.Error() }
+func (e *stopReasonError) Unwrap() error { return e.err }
+
+func withStopReason(reason string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return &stopReasonError{reason: reason, err: err}
+}
+
+// stopReason names the class the deferred recorder writes. An error nobody
+// tagged gets the catch-all rather than a guess.
+func stopReason(err error) string {
+	var tagged *stopReasonError
+	if errors.As(err, &tagged) {
+		return tagged.reason
+	}
+	return stopReasonOther
+}
+
+// runEndErrorBytes bounds the error text written to a full-capture record.
+const runEndErrorBytes = 512
+
+// boundedUTF8 cuts s to at most limit bytes without splitting a rune, so a
+// record is always valid UTF-8.
+func boundedUTF8(s string, limit int) string {
+	if len(s) <= limit {
+		return s
+	}
+	b := s[:limit]
+	for len(b) > 0 && !utf8.ValidString(b) {
+		b = b[:len(b)-1]
+	}
+	return b
+}
+
 // Run executes the ReAct loop for a user prompt.
 func (a *Agent) Run(ctx context.Context, prompt string) (answer string, runErr error) {
 	return a.RunWithImages(ctx, prompt, nil)
@@ -607,17 +663,34 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 	}
 	defer func() {
 		stop := outcome.stop
+		var reason *string
 		switch {
 		case ctx.Err() != nil:
 			// A cancelled provider call also returns an error; the cancel is the
 			// fact worth recording, because it says who stopped the run.
 			stop = trajectoryStopCancelled
+			r := stopReasonCancelled
+			reason = &r
 		case runErr != nil:
 			stop = trajectoryStopError
+			r := stopReason(runErr)
+			reason = &r
+		}
+		if stop != trajectoryStopFinal && reason == nil {
+			r := stop
+			reason = &r
+		}
+		var details RunEndDetails
+		details.Reason = reason
+		if runErr != nil && a.trajRun != nil && a.trajRun.trajectory != nil &&
+			a.trajRun.trajectory.capture == TrajectoryCaptureFull {
+			text := boundedUTF8(runErr.Error(), runEndErrorBytes)
+			details.Error = &text
 		}
 		result.Stop = stop
 		result.Steps = outcome.steps
-		a.finishTrajectory(stop, outcome.steps, runStarted, costStart, unknownStart, RunEndDetails{})
+		result.Reason = reason
+		a.finishTrajectory(stop, outcome.steps, runStarted, costStart, unknownStart, details)
 		result.Undelivered = a.finishSteering(outcome.steers, outcome.turnRecorded)
 	}()
 	// A route is resolved before anything is spent. A pin that names no
@@ -626,7 +699,7 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 	// (roadmap A5).
 	provider, err := a.chatProvider()
 	if err != nil {
-		return RunResult{}, err
+		return RunResult{}, withStopReason(stopReasonResolve, err)
 	}
 	// Resolve system prompt from config, falling back to Agent.SystemPrompt
 	sysPrompt := a.SystemPrompt
@@ -821,7 +894,7 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 		if err != nil {
 			tlog.Error("agent.loop", "llm error", "step", step, "error", err)
 			a.HandleContextError(err)
-			return RunResult{}, fmt.Errorf("LLM call failed: %w", err)
+			return RunResult{}, withStopReason(stopReasonProvider, fmt.Errorf("LLM call failed: %w", err))
 		}
 		a.recordCall(callbacks, resp, started, step)
 
@@ -1227,7 +1300,7 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 		StreamCallbacks: summaryCallbacks,
 	})
 	if err != nil {
-		return RunResult{}, fmt.Errorf("step limit summary failed: %w", err)
+		return RunResult{}, withStopReason(stopReasonStepLimitSummary, fmt.Errorf("step limit summary failed: %w", err))
 	}
 	a.recordCall(summaryCallbacks, resp, started, step)
 	outcome.turn = append(outcome.turn, types.Message{

@@ -30,6 +30,11 @@ type regression struct {
 	// it declined to (a partial pass on either side).
 	Unchanged    int `json:"unchanged"`
 	Inconclusive int `json:"inconclusive"`
+	// ReasonMix notes a per-configuration change in the recorded causes of
+	// stops. It is a note, not a comparability gate: an outage changes the
+	// mix without changing the experiment. Empty when either side did not
+	// record reasons.
+	ReasonMix []string `json:"reason_mix,omitempty"`
 	// Note says why the comparison is not comparable, when it is not.
 	Note string `json:"note,omitempty"`
 }
@@ -71,6 +76,7 @@ func compareBaselines(baseline, current baselineReport) regression {
 	if !budgetKnown {
 		reg.Note = "the baseline does not record -limited-budget, so the `limited` rows are counted as inconclusive; re-record the baseline to compare them"
 	}
+	reg.ReasonMix = reasonMixDifferences(baseline, current)
 
 	oldTasks := taskOutcomes(baseline)
 	nowTasks := taskOutcomes(current)
@@ -116,6 +122,54 @@ func taskOutcomes(report baselineReport) map[string]outcome {
 		}
 	}
 	return outcomes
+}
+
+// reasonMixDifferences compares the recorded stop causes per configuration,
+// but only where both reports have reason data. A missing map is "not
+// recorded", never a difference; a difference is a note, not a gate.
+func reasonMixDifferences(baseline, current baselineReport) []string {
+	old := make(map[string]configSummary, len(baseline.Configurations))
+	for _, cfg := range baseline.Configurations {
+		old[cfg.Name] = cfg
+	}
+	var notes []string
+	for _, now := range current.Configurations {
+		was, ok := old[now.Name]
+		if !ok || was.Reasons == nil || now.Reasons == nil {
+			continue
+		}
+		if reasonMixText(was.Reasons) == reasonMixText(now.Reasons) {
+			continue
+		}
+		notes = append(notes, fmt.Sprintf("`%s`: %s → %s",
+			now.Name, reasonMixText(was.Reasons), reasonMixText(now.Reasons)))
+	}
+	sort.Strings(notes)
+	return notes
+}
+
+// reasonMixText renders a reason map deterministically for a note.
+func reasonMixText(reasons map[string]map[string]int) string {
+	stops := make([]string, 0, len(reasons))
+	for stop := range reasons {
+		stops = append(stops, stop)
+	}
+	sort.Strings(stops)
+	var parts []string
+	for _, stop := range stops {
+		names := make([]string, 0, len(reasons[stop]))
+		for reason := range reasons[stop] {
+			names = append(names, reason)
+		}
+		sort.Strings(names)
+		for _, reason := range names {
+			parts = append(parts, fmt.Sprintf("%s/%s %d", stop, reason, reasons[stop][reason]))
+		}
+	}
+	if len(parts) == 0 {
+		return "none"
+	}
+	return strings.Join(parts, ", ")
 }
 
 // corpusDigest fingerprints a repository-task corpus: the task names and their
@@ -170,6 +224,12 @@ func printRegression(w io.Writer, reg regression) {
 		fmt.Fprintf(w, "No regressions and no improvements the rule can decide.\n\n")
 	}
 	fmt.Fprintf(w, "Unchanged: %d task(s) decided; inconclusive: %d (a partial pass on one side).\n", reg.Unchanged, reg.Inconclusive)
+	if len(reg.ReasonMix) > 0 {
+		fmt.Fprintf(w, "\nReason mix changed (both sides recorded reasons; a note, not a comparability gate):\n\n")
+		for _, note := range reg.ReasonMix {
+			fmt.Fprintf(w, "- %s\n", note)
+		}
+	}
 }
 
 // loadBaseline reads a stored baseline.json.
