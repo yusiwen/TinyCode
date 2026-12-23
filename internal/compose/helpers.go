@@ -210,6 +210,9 @@ func ApplyAgentOverrides(reg *agent.Registry, cfg *config.Config, routes agent.R
 		if override.Seed != nil {
 			aCfg.Seed = override.Seed
 		}
+		if override.MaxTokens > 0 {
+			aCfg.MaxTokens = override.MaxTokens
+		}
 	}
 	return nil
 }

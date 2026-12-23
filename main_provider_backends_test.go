@@ -129,6 +129,8 @@ func TestValidateBackendOptions(t *testing.T) {
 			config.ProviderRecordConfig{ThinkingBudgetTokens: 10, Temperature: &tempOne}, ""},
 		{"openai seed", "openai", off, config.ProviderRecordConfig{Seed: &seed}, ""},
 		{"gemini seed", "gemini", off, config.ProviderRecordConfig{Seed: &seed}, ""},
+		{"negative max tokens", "openai", off, config.ProviderRecordConfig{MaxTokens: -1}, "max_tokens"},
+		{"negative max tokens ceiling", "openai", off, config.ProviderRecordConfig{MaxTokensCeiling: -1}, "max_tokens"},
 	}
 
 	for _, tc := range cases {

@@ -1,5 +1,5 @@
 {
-  "$comment": "Copy to config.json. API keys are read from env vars, not stored here. A key beginning with $ is documentation, not configuration: it is ignored wherever it appears, at any depth, so notes like this one can sit next to the values they describe (including inside agents and prices, which decode into maps).",
+  "$comment": "Copy to config.json. API keys are read from env vars, not stored here. A key beginning with $ is documentation, not configuration: it is ignored wherever it appears, at any depth, so notes like this one can sit next to the values they describe (including inside agents and prices, which decode into maps). max_consecutive_empty (default 2) is the number of consecutive empty model responses that ends a run: one retry is allowed, then the run stops with empty_response.",
 
   "hooks": {
     "$comment": "Commands that run at tool and run boundaries (docs/hooks.md). Only this file may declare them: a project-local .tinycode/config.json is ignored. Events: pre_tool_use, post_tool_use, stop, session_end. Each entry: {command, timeout_ms?, match?}; match is a glob over the tool name. Example: {\"command\": \"gofmt -w .\", \"match\": \"write_file\"}.",
@@ -28,7 +28,7 @@
       "model": "deepseek-flash",
       "base_url": "https://api.deepseek.com",
       "failover": ["openrouter"],
-      "$comment": "failover lists the routes to try, in order, when a call fails transiently (408/429/5xx, a network error, a silent stream) before anything reached the caller. The primary spends its own retry budget first. A listed route follows its own list too, so chains compose. A fallback uses its own configured model, and the call is billed by the route that answered. An empty or absent list (the default) never moves a call. The chain above is an example: remove it if you do not want a failed call billed to another route. Optional temperature and seed set this route's sampling default; an explicit 0 is recorded as a value and an absent field lets the provider default apply. seed is not supported by the anthropic or bedrock backends, and anthropic extended thinking requires temperature 1."
+      "$comment": "failover lists the routes to try, in order, when a call fails transiently (408/429/5xx, a network error, a silent stream) before anything reached the caller. The primary spends its own retry budget first. A listed route follows its own list too, so chains compose. A fallback uses its own configured model, and the call is billed by the route that answered. An empty or absent list (the default) never moves a call. The chain above is an example: remove it if you do not want a failed call billed to another route. Optional temperature and seed set this route's sampling default; an explicit 0 is recorded as a value and an absent field lets the provider default apply. seed is not supported by the anthropic or bedrock backends, and anthropic extended thinking requires temperature 1. Optional max_tokens sets this route's completion cap and max_tokens_ceiling bounds the cap a retry after an empty response may grow to (0 means 4096 for the cap and 4×cap for the ceiling)."
     },
     {
       "name": "openai",
@@ -169,7 +169,7 @@
   },
 
   "agents": {
-    "$comment": "Per-agent overrides. Supported keys: max_steps, temperature, seed, system_prompt, allowed_tools (whitelist), denied_tools (added on top of the agent's built-in rules), permissions (an explicit ruleset that REPLACES both the built-in ruleset and the two tool lists: [{action, resource, effect: allow|deny}], last match wins), model. A model of the form \"<route>/<model>\" selects the provider as well: the route must be one of the names in providers[] above, the model half overrides that route's own model, and an unknown route stops startup. A value without a slash is a bare model override on the session's active provider. A sub-agent inherits its own pin, not the session's provider.",
+    "$comment": "Per-agent overrides. Supported keys: max_steps, temperature, seed, system_prompt, allowed_tools (whitelist), denied_tools (added on top of the agent's built-in rules), permissions (an explicit ruleset that REPLACES both the built-in ruleset and the two tool lists: [{action, resource, effect: allow|deny}], last match wins), model. A model of the form \"<route>/<model>\" selects the provider as well: the route must be one of the names in providers[] above, the model half overrides that route's own model, and an unknown route stops startup. A value without a slash is a bare model override on the session's active provider. A sub-agent inherits its own pin, not the session's provider. max_tokens overrides the route's completion cap for this agent.",
     "plan": {
       "max_steps": 20,
       "denied_tools": ["write_file", "git_commit", "sandbox_allow", "task", "skill_manage"]

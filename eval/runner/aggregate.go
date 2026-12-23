@@ -37,7 +37,10 @@ type taskSummary struct {
 	// It is nil on a report written before reasons were recorded; a non-nil
 	// map with no entry for a stop means the stop had no separate reason.
 	Reasons map[string]map[string]int `json:"reasons,omitempty"`
-	Tools   map[string]int            `json:"tools,omitempty"`
+	// EmptyCalls is the total number of empty responses these attempts paid
+	// for. Nil means the record did not carry the count.
+	EmptyCalls *int           `json:"empty_calls,omitempty"`
+	Tools      map[string]int `json:"tools,omitempty"`
 }
 
 // tierSummary is one (configuration, tier) cell: the row a gradient is read from.
@@ -84,6 +87,7 @@ type configSummary struct {
 	// Reasons counts the recorded cause of a stop: stop -> reason -> attempts.
 	// Nil on a report written before reasons were recorded.
 	Reasons        map[string]map[string]int `json:"reasons,omitempty"`
+	EmptyCalls     *int                      `json:"empty_calls,omitempty"`
 	Tools          map[string]int            `json:"tools,omitempty"`
 	MissingRecords int                       `json:"missing_records"`
 	// Killed counts the attempts the runner's wall-clock bound stopped. They are
@@ -207,6 +211,7 @@ func summarise(results []runResult, configs []configuration) (baselineReport, er
 				summary.Stops[result.Stop]++
 				addReasonCount(summary.Reasons, result.Stop, result.Reason)
 			}
+			addEmptyCalls(&summary.EmptyCalls, result.EmptyCalls)
 			for tool, count := range result.Tools {
 				summary.Tools[tool] += count
 			}
@@ -310,6 +315,7 @@ func summariseTask(name string, results []runResult) taskSummary {
 			cell.Stops[result.Stop]++
 			addReasonCount(cell.Reasons, result.Stop, result.Reason)
 		}
+		addEmptyCalls(&cell.EmptyCalls, result.EmptyCalls)
 		if result.Killed {
 			cell.Killed++
 		}
@@ -345,6 +351,20 @@ func addReasonCount(reasons map[string]map[string]int, stop string, reason *stri
 		reasons[stop] = byReason
 	}
 	byReason[*reason]++
+}
+
+// addEmptyCalls accumulates a count only from records that carried it. A
+// config with no recorded values stays nil, which is what an old baseline
+// reads back as; a recorded zero is a real total.
+func addEmptyCalls(total **int, value *int) {
+	if value == nil {
+		return
+	}
+	if *total == nil {
+		zero := 0
+		*total = &zero
+	}
+	**total += *value
 }
 
 // judge answers the abandonment condition, stated before the data.
@@ -441,6 +461,14 @@ func stepsText(median int, minSteps, maxSteps *int, reps int) string {
 		return fmt.Sprintf("%d (single draw)", median)
 	}
 	return fmt.Sprintf("%d (%d–%d)", median, *minSteps, *maxSteps)
+}
+
+// emptyCallsText prints the recorded count, or says the field was not recorded.
+func emptyCallsText(count *int) string {
+	if count == nil {
+		return "empty not recorded"
+	}
+	return fmt.Sprintf("%d", *count)
 }
 
 // samplingText renders a configured plan. "unset" is a recorded fact on a new
@@ -555,8 +583,8 @@ func printMarkdown(w io.Writer, report baselineReport) {
 	}
 	printSampling(w, report.Configurations)
 
-	fmt.Fprintf(w, "| Configuration | Solved | Pass rate | Reps agreed | Steps (median, range) | Median tokens | Tokens per solved task | Killed | Stops |\n")
-	fmt.Fprintf(w, "| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
+	fmt.Fprintf(w, "| Configuration | Solved | Pass rate | Reps agreed | Steps (median, range) | Median tokens | Tokens per solved task | Killed | Stops | Empty calls |\n")
+	fmt.Fprintf(w, "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
 	killedTotal := 0
 	for _, cfg := range report.Configurations {
 		rate := 0.0
@@ -564,10 +592,11 @@ func printMarkdown(w io.Writer, report baselineReport) {
 			rate = float64(cfg.Passes) / float64(cfg.Runs)
 		}
 		killedTotal += cfg.Killed
-		fmt.Fprintf(w, "| `%s` | %d/%d | %.0f%% | %.0f%% | %s | %d | %d | %d | %s |\n",
+		fmt.Fprintf(w, "| `%s` | %d/%d | %.0f%% | %.0f%% | %s | %d | %d | %d | %s | %s |\n",
 			cfg.Name, cfg.Solved, cfg.TaskCount, rate*100, cfg.Agreement*100,
 			stepsText(cfg.MedianSteps, cfg.MinSteps, cfg.MaxSteps, report.Reps),
-			cfg.MedianTokens, cfg.TokensPerSolved, cfg.Killed, stopsText(cfg.Stops, cfg.Reasons))
+			cfg.MedianTokens, cfg.TokensPerSolved, cfg.Killed, stopsText(cfg.Stops, cfg.Reasons),
+			emptyCallsText(cfg.EmptyCalls))
 	}
 	if killedTotal > 0 {
 		// The numbers the kill invalidates have to say so, or a reader takes a
@@ -692,6 +721,7 @@ func printMarkdown(w io.Writer, report baselineReport) {
 				mark += fmt.Sprintf(" (%d tampered)", got.Tampered)
 			}
 			mark += " · steps " + stepsText(got.MedianSteps, got.MinSteps, got.MaxSteps, got.Reps)
+			mark += " · empty calls " + emptyCallsText(got.EmptyCalls)
 			fmt.Fprintf(w, " %s |", mark)
 		}
 		fmt.Fprintln(w)

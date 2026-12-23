@@ -203,8 +203,8 @@ func TestNewAgentDefaults(t *testing.T) {
 	if a.Provider != provider {
 		t.Error("New must keep the given provider")
 	}
-	if a.MaxSteps != 20 || a.MaxTokens != 4096 {
-		t.Fatalf("defaults = %d steps / %d tokens, want 20 / 4096", a.MaxSteps, a.MaxTokens)
+	if a.MaxSteps != 20 || a.MaxTokens != 0 {
+		t.Fatalf("defaults = %d steps / %d tokens, want 20 steps and an unset cap (0)", a.MaxSteps, a.MaxTokens)
 	}
 	if !strings.Contains(a.SystemPrompt, "TinyCode") {
 		t.Errorf("system prompt = %q, want the default persona", a.SystemPrompt)

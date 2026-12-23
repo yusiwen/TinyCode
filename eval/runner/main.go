@@ -40,6 +40,8 @@ type configuration struct {
 	Mode string
 	// MaxTokensPerRun is the hard budget for one attempt; 0 leaves the default.
 	MaxTokensPerRun int
+	// MaxTokens overrides the agent's completion cap; 0 keeps the route default.
+	MaxTokens int
 	// RepoMap prepends a symbol digest of the work copy to the prompt. It is
 	// the treatment arm of the repository-index spike (roadmap B4): no new
 	// capability to call, just the map in hand.
@@ -652,6 +654,7 @@ func writeWorkConfig(workDir, recordDir string, cfg configuration) error {
 		SystemPrompt string   `json:"system_prompt,omitempty"`
 		Model        string   `json:"model,omitempty"`
 		MaxSteps     int      `json:"max_steps,omitempty"`
+		MaxTokens    int      `json:"max_tokens,omitempty"`
 		Temperature  *float64 `json:"temperature,omitempty"`
 		Seed         *int     `json:"seed,omitempty"`
 	}
@@ -669,10 +672,11 @@ func writeWorkConfig(workDir, recordDir string, cfg configuration) error {
 		LogLevel:    "warn",
 		Trajectory:  trajectory{Dir: recordDir},
 	}
-	if cfg.SystemPrompt != "" || cfg.Model != "" || cfg.MaxSteps > 0 || cfg.Temperature != nil || cfg.Seed != nil {
+	if cfg.SystemPrompt != "" || cfg.Model != "" || cfg.MaxSteps > 0 || cfg.MaxTokens > 0 ||
+		cfg.Temperature != nil || cfg.Seed != nil {
 		document.Agents = map[string]agentOverride{
 			cfg.Mode: {
-				SystemPrompt: cfg.SystemPrompt, Model: cfg.Model, MaxSteps: cfg.MaxSteps,
+				SystemPrompt: cfg.SystemPrompt, Model: cfg.Model, MaxSteps: cfg.MaxSteps, MaxTokens: cfg.MaxTokens,
 				Temperature: cfg.Temperature, Seed: cfg.Seed,
 			},
 		}

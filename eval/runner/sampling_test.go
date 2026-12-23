@@ -163,7 +163,7 @@ func TestRenderOfAnOlderBaselineAddsTheRangeAndSaysSamplingNotRecorded(t *testin
 // dropping them as "unset".
 func TestVariantsAndWorkConfigCarrySamplingPointers(t *testing.T) {
 	path := writeVariants(t, `[
-		{"name": "a", "mode": "build", "temperature": 0, "seed": 0},
+		{"name": "a", "mode": "build", "temperature": 0, "seed": 0, "max_tokens": 1234},
 		{"name": "b", "mode": "build"}
 	]`)
 	configs, err := loadVariants(path)
@@ -177,10 +177,13 @@ func TestVariantsAndWorkConfigCarrySamplingPointers(t *testing.T) {
 	if configs[1].Temperature != nil || configs[1].Seed != nil {
 		t.Fatal("an unset variant gained sampling values")
 	}
+	if configs[0].MaxTokens != 1234 || configs[1].MaxTokens != 0 {
+		t.Fatalf("variant max_tokens = %d / %d, want 1234 / unset", configs[0].MaxTokens, configs[1].MaxTokens)
+	}
 
 	work := t.TempDir()
 	zero, zeroSeed := 0.0, 0
-	cfg := configuration{Name: "build", Mode: "build", Temperature: &zero, Seed: &zeroSeed}
+	cfg := configuration{Name: "build", Mode: "build", Temperature: &zero, Seed: &zeroSeed, MaxTokens: 4321}
 	if err := writeWorkConfig(work, filepath.Join(work, "records"), cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -203,6 +206,9 @@ func TestVariantsAndWorkConfigCarrySamplingPointers(t *testing.T) {
 	}
 	if v, ok := build["seed"]; !ok || v != 0.0 {
 		t.Fatalf("agents.build.seed = %v (present=%v), want explicit 0", v, ok)
+	}
+	if v, ok := build["max_tokens"]; !ok || v != float64(4321) {
+		t.Fatalf("agents.build.max_tokens = %v (present=%v), want 4321", v, ok)
 	}
 }
 

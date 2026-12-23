@@ -82,6 +82,7 @@ func TestApplyAgentOverrides(t *testing.T) {
 			Model:        "deepseek/deepseek-v4-pro",
 			Temperature:  &zeroTemp,
 			Seed:         &zeroSeed,
+			MaxTokens:    123,
 			Permissions: []config.AgentRule{
 				{Action: "bash", Resource: "git *", Effect: "deny"},
 			},
@@ -113,6 +114,9 @@ func TestApplyAgentOverrides(t *testing.T) {
 	}
 	if build.Temperature == nil || *build.Temperature != 0 || build.Seed == nil || *build.Seed != 0 {
 		t.Fatalf("build sampling = %v / %v, want the explicit zeros", build.Temperature, build.Seed)
+	}
+	if build.MaxTokens != 123 {
+		t.Fatalf("build max_tokens = %d, want 123", build.MaxTokens)
 	}
 	if len(build.Permissions) != 1 {
 		t.Fatalf("build permissions = %#v, want exactly the configured ruleset", build.Permissions)
@@ -192,12 +196,16 @@ func TestTheCompositionRegistersTheDocumentedTools(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	cfg := config.DefaultConfig()
+	cfg.MaxConsecutiveEmpty = 3
 	providers := agent.NewProviderRegistry([]agent.ProviderRecord{
 		{Name: "mock", Provider: &agent.MockProvider{}},
 	})
 	built, err := New(Settings{Config: &cfg, Providers: providers})
 	if err != nil {
 		t.Fatalf("compose: %v", err)
+	}
+	if built.Agent.MaxConsecutiveEmpty != 3 {
+		t.Errorf("composed MaxConsecutiveEmpty = %d, want the configured 3", built.Agent.MaxConsecutiveEmpty)
 	}
 
 	registered := map[string]bool{}
