@@ -11,18 +11,19 @@ table never trails the prose.
 
 ## Where the entries stand
 
-The source inventory lists 39 items; this document carries 46 entries: D7 and F4 were recorded after it,
+The source inventory lists 39 items; this document carries 50 entries: D7 and F4 were recorded after it,
 F5, F6 and F7 were filed on 2026-11-19 from measuring the harness itself, H4 was filed on 2026-11-28
-for the branch-handling gaps, and C9 was recorded on 2026-12-01 when the write guard landed (see
-*Provenance and method*).
+for the branch-handling gaps, C9 was recorded on 2026-12-01 when the write guard landed, and B7, B8,
+B9 and B10 were recorded on 2026-12-23 from auditing what a million-line repository needs that this
+harness does not yet have (see *Provenance and method*).
 
 | State | Entries | Note |
 | :--- | ---: | :--- |
 | Delivered | 32 | the entry's **Picked up** line names the issue that landed it |
 | Refuted | 1 | E5 — the capability exists, recorded so it is not re-filed |
 | In progress | 1 | H4's S1–S3 are delivered; S4 is filed (#431) and not started |
-| Not started | 12 | verified gaps; F5, F6 and F7 name a filed issue, the other nine have none |
-| **Total** | **46** | counted by the command below the table |
+| Not started | 16 | verified gaps; F5, F6, F7, B7, B8, B9 and B10 name a filed issue, the other nine have none |
+| **Total** | **50** | counted by the command below the table |
 
 The count in the Total row is a number written into a document, so one command has to reproduce it — and
 before 2026-11-19 this one reproduced **0**: it was written `-Ec` (extended regex) with BRE's `\|` for
@@ -31,12 +32,13 @@ The `[|]` form is extended-regex-safe *and* safe inside a table cell, which is w
 
 ```bash
 grep -Ec '^[|] [A-H][0-9] [|] .* [|] (Delivered —|Refuted|In progress|Not started)' docs/roadmap.md
-# 46
+# 50
 ```
 
 **Open work**: H4's S1–S3 are delivered; S4 is filed as
 [#431](https://github.com/yusiwen/TinyCode/issues/431) and not started, so nothing else on this roadmap
-is picked up. Off-roadmap work still open is
+is picked up. B7–B10 were filed on 2026-12-23 (B7 #434, B8 #435, B9 #436, B10 #437) and are records,
+not commitments. Off-roadmap work still open is
 [#302](https://github.com/yusiwen/TinyCode/issues/302) — B1's remaining slice, the Hindsight adapter's
 contract against a real deployment. Steering input while a run streams
 ([#269](https://github.com/yusiwen/TinyCode/issues/269)) landed on 2026-12-06; it was never a roadmap
@@ -47,12 +49,15 @@ finished capability.
 
 **Next, by the reading order**: the first half of that order has been delivered — C4 (the hooks bundle),
 C5, C3, C6 and F1 all landed after it was written — so it is a record of the order, not a plan. What is
-left is the twelve *Not started* entries plus H4's S4
+left is the sixteen *Not started* entries plus H4's S4
 ([#431](https://github.com/yusiwen/TinyCode/issues/431)), the one entry in progress: F5, F6 and F7 first
 — all three are consequences of F1's own numbers and none of them spends money to diagnose — then the
 larger D and E items, then G1/G2. B4 is **not** next: it was measured on 2026-10-28 and the injected map
 lost, so it reopens only under the three conditions its entry names — the first of which, *a corpus that
-defeats the baseline*, is what F5 and the step-budget ablation are about.
+defeats the baseline*, is what F5 and the step-budget ablation are about. The B7–B10 entries filed on
+2026-12-23 are the exceptions to that order: B7 and B8 are hours-to-days certainties about the tools and
+the prompt a run starts with, not bets, and B10 is a day of estimator work; they were recorded, not
+picked up.
 
 ### Status by entry
 
@@ -67,9 +72,13 @@ defeats the baseline*, is what F5 and the step-budget ablation are about.
 | B1 | The memory capability exists but is never called | Delivered — #293 |
 | B2 | No local memory backend | Delivered — #293 |
 | B3 | No embeddings, vector search or rerank | Delivered — #297 |
-| B4 | No repository index or repo map | Not started — spiked 2026-10-28, no-go (#308) |
+| B4 | No repository index or repo map | Not started — spiked 2026-10-28, no-go (#308); its position-free tool half is B7 |
 | B5 | Context management has a single strategy | Delivered — #306 |
 | B6 | Truncation is fixed, not budget-aware | Delivered — #304 |
+| B7 | Navigation has no position-free query, and no directory listing | Not started — #434 |
+| B8 | Project context reaches the primary agent only, is read from the working directory only, and has no cap | Not started — #435 |
+| B9 | Compaction writes free prose with no anchors | Not started — #436 |
+| B10 | The compaction trigger rests on a fixed default and a `len/4` estimator | Not started — #437 |
 | C1 | No checkpoint and no undo | Delivered — #234 |
 | C2 | No automatic change preview and commit loop, and no remote operations | Delivered — #316 |
 | C3 | No isolation for parallel execution | Delivered — #322 |
@@ -117,6 +126,10 @@ defeats the baseline*, is what F5 and the step-budget ablation are about.
   recorded 2026-12-01, after the work landed: it was not in the source report either, and it is here
   because the gap it names is the one a reader is most likely to assume away — a full-file write used
   to accept any payload the model could produce, and nothing in the tree recorded what had been read.
+  B7–B10 were recorded 2026-12-23 from an audit of what a million-line repository asks of a harness —
+  navigation without a position, the project context a sub-agent never sees, compaction that carries no
+  anchors, and a trigger resting on a literal default — and every reference in them is a counted search
+  or a line read at `ef804aa`.
 - **Re-checked**: every item was verified against the source with counted or exit-coded searches
   (`rg -c`, `rg -q`; exit 1 = no match, exit 2 = searched wrong) rather than by sampling. Nothing
   here rests on a truncated listing.
@@ -441,6 +454,10 @@ pinned to the tree of the day each was filed.
   per-file point queries (`lsp/tools.go:17-20` — definition, references, hover, document symbols).
 - **Already present**: gopls maintains its own index, but this repository builds none and exposes no
   repo-map or call-graph surface.
+- **Not this entry**: the position-free half of the question — a directory-listing/glob tool, explore's
+  access to one, and `workspace/symbol` or call hierarchy through an already-running server — needs no
+  index, so it is recorded as **B7** (#434) instead of being held behind this entry's reopening
+  conditions.
 - **Effort**: ~8–15 d. The largest single bet in this document — see the note on spikes below.
 
 ### B5 — Context management has a single strategy
@@ -470,6 +487,9 @@ pinned to the tree of the day each was filed.
   only before one starts. S2 supplies it (`compactRunMessages`), so that part of D7's prerequisite is no
   longer missing; mid-run steering landed separately
   ([#269](https://github.com/yusiwen/TinyCode/issues/269), 2026-12-06) and is not part of this entry.
+- **What carries through it**: the control surface is delivered, the content is still free prose with
+  no anchors, and the trigger is a literal default over a `len/4` estimator — recorded as **B9** (#436)
+  and **B10** (#437).
 - **Effort**: ~3–5 d.
 
 ### B6 — Truncation is fixed, not budget-aware
@@ -492,6 +512,81 @@ pinned to the tree of the day each was filed.
 - **Already present**: the limits are configurable through `SetTruncationConfig`
   (`agent/truncate.go:29-40`), which ignores zero or negative values — so truncation can be moved
   but not disabled.
+- **Effort**: ~1–2 d.
+
+### B7 — Navigation has no position-free query, and no directory listing
+
+- **Filed**: [#434](https://github.com/yusiwen/TinyCode/issues/434) — 2026-12-23, not started. Recorded
+  from an audit of what a million-line repository asks of a harness; it is the half of B4 that needs no
+  index, so filing it does not reopen B4.
+- **Gap**: the first two questions a run asks — what does this tree look like, and where is this symbol —
+  have no query that answers them without a position already in hand. There is no directory-listing or
+  glob tool, so a tree is listed with `bash`'s `ls`/`find` or guessed at from content; the `explore`
+  sub-agent has neither, since its permission set allows `read_file` and `search_files` only; and the
+  four LSP tools are one file-symbol query plus definition/references/hover, all three of which reject a
+  call without `file_path`, `line` and `character`. `workspace/symbol` and call hierarchy were never
+  built.
+- **Evidence**: `grep -rn 'Name: *"glob"\|Name: *"list_dir"\|Name: *"list_files"' --include='*.go' tool/ agent/`
+  → 0; `grep -rn 'workspace/symbol\|WorkspaceSymbol\|callHierarchy\|CallHierarchy' --include='*.go' lsp/`
+  → 0; `agent/config.go:139-144` (explore's two allowed tools) and `agent/config.go:131` (its stated
+  method is `search_files`); `lsp/tools.go:17-20` and `:78` (position required). B4's spike
+  ([#308](https://github.com/yusiwen/TinyCode/issues/308)) measured an injected symbol map and named
+  this tool surface as the arm that was never built ([repo-index-spike.md](repo-index-spike.md)).
+- **Already present**: `search_files` laddering ripgrep → grep → `filepath.Walk`
+  (`tool/filesystem.go`); `lsp_symbols` on one file; references and definition once a position is known.
+- **Effort**: ~2–4 d for a glob/list tool and the explore permission; a day or two more for a symbol
+  query with a non-LSP fallback.
+
+### B8 — Project context reaches the primary agent only, is read from the working directory only, and has no cap
+
+- **Filed**: [#435](https://github.com/yusiwen/TinyCode/issues/435) — 2026-12-23, not started.
+- **Gap**: three defects on the one path that decides what a run knows about the project. (1) A
+  sub-agent is injected with neither `<project-context>` nor the skills index: both are appended to the
+  primary agent's config, while `tool/` copies the registry entry for the sub-agent, which carries
+  `explore`'s or `general`'s built-in prompt instead. (2) The context file is read from the working
+  directory only — no ancestor walk, no nested merge — and returned whole, with no length limit: a
+  144 KB `CODEBASE.md` under one of the three names is injected into every request verbatim. (3) The
+  synchronous sub-agent timeout is a package constant (120 s) with no config key.
+- **Evidence**: `internal/compose/compose.go:175-185` (injection, `aCfg` only); `tool/task.go:150-163`
+  (`subCfg := *cfg`, no `SystemPrompt` copy) and `tool/task.go:14-20` (`syncTaskTimeoutDefault`);
+  `agent/agent.go:338-349` (`New`'s generic default prompt); `agent/config.go:125-155` (the sub-agents'
+  own prompts); `internal/compose/helpers.go:16-25` (`projectContext()`, `filepath.Join(".", name)`);
+  `grep -rn 'TaskTimeout' config/` → 0.
+- **Already present**: the loader, its four tests (precedence included), and the skill index — the
+  wiring exists and stops one hop short.
+- **Effort**: ~0.5 d for the sub-agent inheritance and the timeout key; ~2–3 d for layering with a cap
+  and its tests.
+
+### B9 — Compaction writes free prose with no anchors
+
+- **Filed**: [#436](https://github.com/yusiwen/TinyCode/issues/436) — 2026-12-23, not started.
+- **Gap**: the only mechanism that carries knowledge across a run or session boundary produces free
+  text: no schema (a fact can be dropped silently), no `path:line` anchors (a claim cannot be
+  re-verified after compaction and has to be re-read), and nothing is written to disk (a resumed session
+  does not have it). The four things a large-repo task needs — facts, live assumptions, ruled-out
+  directions, next action — are what a prose summary drops first.
+- **Evidence**: `agent/compaction.go:96` and `agent/compression.go:231` (the two instructions, both
+  capped at 1024 tokens); the result is re-injected as `[COMPACTED RUN — REFERENCE ONLY]` /
+  `[COMPRESSED HISTORY — REFERENCE ONLY]`; `grep -rn 'handoff\|state\.md\|path:line' --include='*.go'
+  agent/ tool/` → 0.
+- **Already present**: B5's control surface — `/pin`, `/unpin`, `/drop`, `/keep <path>`, and a
+  no-model-call preview — and the rule that a failed compaction leaves the run alone.
+- **Effort**: ~3–5 d.
+
+### B10 — The compaction trigger rests on a fixed default and a `len/4` estimator
+
+- **Filed**: [#437](https://github.com/yusiwen/TinyCode/issues/437) — 2026-12-23, not started.
+- **Gap**: `ContextLength: 1000000` and `CompressionThreshold: 500000` are literals in the default
+  config ("50% of context" written as a comment, not as a rule), so a model with a different window
+  inherits a threshold chosen for a 1M one, and the only adaptation happens after the provider refuses.
+  The estimator is `len(text) / 4` — over-counting CJK (about one token per 1–2 characters),
+  optimistic for dense code and JSON arguments — so the trigger fires early or late by the
+  repository's language, and the run cannot tell which.
+- **Evidence**: `config/config.go:781-782`; `agent/compression.go:18-20` (`EstimateTokens`);
+  `agent/compression.go:322-324` (threshold re-derived as `limit / 2` only after a context-length
+  downgrade).
+- **Already present**: the 50% ratio as a deliberate choice, the downgrade path that reacts to a refused
+  request, and `discoveredCtxLen` never rising again.
 - **Effort**: ~1–2 d.
 
 ---
@@ -926,11 +1021,14 @@ pinned to the tree of the day each was filed.
 ### E5 — Refuted: project instruction files *are* loaded
 
 The source report claims TinyCode does not read `AGENTS.md` or `CLAUDE.md`. It does:
-`loadProjectContext()` (`main.go:667-679`) reads the first of `AGENTS.md`, `CLAUDE.md`,
-`.tinycode.md` found in the working directory, and `main.go:151` injects it into the system prompt
-inside a `<project-context>` block. Four tests cover it, including precedence when both files exist
-(`main_test.go:22-70`). **No work item.** The residual, much narrower gap is that it reads the
-working directory only — it never walks upward and never merges nested files (see the deltas below).
+`projectContext()` (`internal/compose/helpers.go:16-25`) reads the first of `AGENTS.md`, `CLAUDE.md`,
+`.tinycode.md` found in the working directory, and `internal/compose/compose.go:175-185` injects it and
+the skills index into the system prompt inside a `<project-context>` block. Four tests cover it,
+including precedence when both files exist (`internal/compose/compose_test.go:21-67`). **No work item**
+for the capability itself. The residual, much narrower gap is recorded as **B8** (#435): the primary
+agent gets the context, a sub-agent does not; the file is read from the working directory only — never
+walking upward, never merging nested files; and there is no cap on its size. The delta row below is the
+one this entry used to point at without one existing.
 
 ---
 
@@ -1322,6 +1420,7 @@ above records the real gap. The differences, so the overstated version is not re
 | C4 | "no hooks or lifecycle events" | In-process tool-before, tool-after and per-step callbacks exist; configurable hooks and session lifecycle events do not |
 | C5 | "no feeding of failures back to the model" | Compile-level LSP deltas *are* appended to write results; only test failures are not fed back |
 | E4 | — | Correct, but `tlog`'s `"trace"` is a log level, not tracing |
+| E5 | "project instruction files are not loaded" | Refuted outright — they are loaded (`internal/compose/compose.go:175-185`). The narrower residual, recorded as B8: sub-agents do not receive the context, it is read from the working directory only, and it has no size cap |
 
 Two counting errors in the source report are also worth recording:
 
