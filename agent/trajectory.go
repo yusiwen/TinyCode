@@ -133,6 +133,10 @@ type RunMetadata struct {
 	// Goal attributes the run to the goal it serves, when it serves one. A
 	// delegated run leaves it nil: its parent link is its attribution.
 	Goal *types.GoalRunInfo
+	// Sampling is the sampling plan the agent was configured with for this
+	// run. Nil means the record does not carry it; an empty object means the
+	// run was configured with no explicit sampling.
+	Sampling *types.Sampling
 }
 
 // Start opens a run: one file, and a run.start line.
@@ -168,6 +172,7 @@ func (t *Trajectory) Start(meta RunMetadata) *TrajectoryRun {
 		Model:              meta.Model,
 		Capture:            t.capture,
 		Prompt:             t.payload(meta.Prompt),
+		Sampling:           meta.Sampling,
 	})
 	return run
 }
@@ -330,7 +335,7 @@ func (r *TrajectoryRun) emit(event any) {
 // ttft is the delay to the first streamed delta, zero when nothing was streamed;
 // it is recorded only when it is known, because "no first token" and "the first
 // token arrived at 0 ms" are different facts.
-func (r *TrajectoryRun) LLMCall(step int, duration, ttft time.Duration, outcome string, usage types.Usage, reported bool, cost *types.CostEvent, route, model string) {
+func (r *TrajectoryRun) LLMCall(step int, duration, ttft time.Duration, outcome string, usage types.Usage, reported bool, cost *types.CostEvent, route, model string, sent *types.SentParams) {
 	if r == nil {
 		return
 	}
@@ -341,6 +346,7 @@ func (r *TrajectoryRun) LLMCall(step int, duration, ttft time.Duration, outcome 
 		Outcome:            outcome,
 		Route:              route,
 		Model:              model,
+		Sent:               sent,
 	}
 	if ttft > 0 {
 		ms := ttft.Milliseconds()
@@ -412,6 +418,13 @@ func (r *TrajectoryRun) StepEnd(step int, duration time.Duration) {
 // step_limit, cancelled, error — and it is why an evaluation harness can tell
 // "the agent answered" from "the budget ran out before it could".
 func (r *TrajectoryRun) End(stop string, steps int, duration time.Duration, usage types.Usage, cost types.CostTotals, costUnknown int) {
+	r.EndWithDetails(stop, steps, duration, usage, cost, costUnknown, RunEndDetails{})
+}
+
+// EndWithDetails closes the run with the optional facts about its ending:
+// why a non-final stop happened and how many empty responses it paid for.
+// End remains the shorthand for a caller with none of them.
+func (r *TrajectoryRun) EndWithDetails(stop string, steps int, duration time.Duration, usage types.Usage, cost types.CostTotals, costUnknown int, details RunEndDetails) {
 	if r == nil {
 		return
 	}
@@ -421,6 +434,9 @@ func (r *TrajectoryRun) End(stop string, steps int, duration time.Duration, usag
 		Steps:              steps,
 		DurationMS:         duration.Milliseconds(),
 		CostUnknown:        costUnknown,
+		Reason:             details.Reason,
+		Error:              details.Error,
+		EmptyCalls:         details.EmptyCalls,
 	}
 	if usage.TotalTokens > 0 {
 		event.Tokens = &usage
@@ -558,6 +574,7 @@ type runStartEvent struct {
 	Model    string             `json:"model,omitempty"`
 	Capture  string             `json:"capture"`
 	Prompt   *trajectoryPayload `json:"prompt,omitempty"`
+	Sampling *types.Sampling    `json:"sampling,omitempty"`
 }
 
 type llmCallEvent struct {
@@ -573,6 +590,9 @@ type llmCallEvent struct {
 	// run; the planned route stays on run.start (roadmap A5, S3).
 	Route string `json:"route,omitempty"`
 	Model string `json:"model,omitempty"`
+	// Sent is what this call actually put on the wire, after route defaults and
+	// a retry cap were applied. Nil when the provider could not say.
+	Sent *types.SentParams `json:"sent,omitempty"`
 }
 
 // routeFailoverEvent records one decision to try another route. Its reason is
@@ -611,6 +631,22 @@ type runEndEvent struct {
 	Tokens      *types.Usage   `json:"tokens,omitempty"`
 	Cost        costTotalsJSON `json:"cost,omitempty"`
 	CostUnknown int            `json:"cost_unknown_calls,omitempty"`
+	// Reason and Error explain a non-final stop; EmptyCalls is how many calls
+	// returned neither text nor a tool call. All three are optional: nil means
+	// the record does not carry the field, which is how files written before
+	// it existed read back.
+	Reason     *string `json:"reason,omitempty"`
+	Error      *string `json:"error,omitempty"`
+	EmptyCalls *int    `json:"empty_calls,omitempty"`
+}
+
+// RunEndDetails are the optional facts of a run's ending that are not the stop
+// itself. A nil field means "not recorded" rather than a zero value that
+// happens to look the same.
+type RunEndDetails struct {
+	Reason     *string
+	Error      *string
+	EmptyCalls *int
 }
 
 // costTotalsJSON is CostTotals as an ordered array rather than a map, so two

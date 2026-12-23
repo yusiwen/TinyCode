@@ -103,6 +103,13 @@ type runResult struct {
 	Model         string `json:"model,omitempty"`
 	Tier          int    `json:"tier,omitempty"`
 	Stop          string `json:"stop,omitempty"`
+	// Reason and Error are the run.end explanation of a non-final stop. Nil
+	// means the record did not carry them (a baseline written before the field
+	// existed); they are not an empty string.
+	Reason     *string         `json:"reason,omitempty"`
+	Error      *string         `json:"error,omitempty"`
+	EmptyCalls *int            `json:"empty_calls,omitempty"`
+	Sampling   *types.Sampling `json:"sampling,omitempty"`
 	// Killed is set when the runner's wall-clock bound stopped the attempt: the
 	// process never reached a stop of its own, so its steps and tokens are a
 	// prefix rather than a result, and the report excludes them from the rows
@@ -368,6 +375,10 @@ func attempt(scratch, binary string, cfg configuration, tk task, rep int, timeou
 		result.Model = run.Model
 		result.Tier = tk.Tier
 		result.Stop = run.Stop
+		result.Reason = run.Reason
+		result.Error = run.Error
+		result.EmptyCalls = run.EmptyCalls
+		result.Sampling = run.Sampling
 		result.Steps = run.Steps
 		result.Tokens = run.TokensTotal()
 		result.Cost = run.Cost

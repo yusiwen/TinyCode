@@ -262,7 +262,7 @@ func (a *Agent) recordCall(cb *types.StreamCallbacks, resp *types.ChatResponse, 
 			callOutcome = trajectoryOutcomeEmpty
 		}
 		a.trajRun.LLMCall(step, a.now().Sub(startedAt), ttft, callOutcome, spend, reported, &event,
-			resp.Route, resp.Model)
+			resp.Route, resp.Model, resp.Sent)
 	}
 }
 
@@ -548,6 +548,10 @@ type RunResult struct {
 	// next run. The count exists so an interface can say that instead of
 	// letting "queued" stand (issue #422).
 	Undelivered int
+	// Reason names why a non-final stop ended the run, when the record has
+	// that cause. Nil means the run was recorded without one (a "final" stop,
+	// or an older record that predates the field).
+	Reason *string
 }
 
 // Run executes the ReAct loop for a user prompt.
@@ -613,7 +617,7 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 		}
 		result.Stop = stop
 		result.Steps = outcome.steps
-		a.finishTrajectory(stop, outcome.steps, runStarted, costStart, unknownStart)
+		a.finishTrajectory(stop, outcome.steps, runStarted, costStart, unknownStart, RunEndDetails{})
 		result.Undelivered = a.finishSteering(outcome.steers, outcome.turnRecorded)
 	}()
 	// A route is resolved before anything is spent. A pin that names no

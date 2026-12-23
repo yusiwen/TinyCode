@@ -85,7 +85,7 @@ func (a *Agent) beginTrajectory(prompt string, goal *types.GoalRunInfo) *Traject
 // finishTrajectory writes the run's last line. It runs from a defer, so it must
 // not assume anything the loop did — a run that panicked or returned early still
 // gets its file closed.
-func (a *Agent) finishTrajectory(stop string, steps int, started time.Time, costStart types.CostTotals, unknownStart int) {
+func (a *Agent) finishTrajectory(stop string, steps int, started time.Time, costStart types.CostTotals, unknownStart int, details RunEndDetails) {
 	run := a.trajRun
 	a.trajRun = nil
 	if run == nil {
@@ -95,7 +95,7 @@ func (a *Agent) finishTrajectory(stop string, steps int, started time.Time, cost
 	if !started.IsZero() {
 		duration = a.now().Sub(started)
 	}
-	run.End(stop, steps, duration, a.runUsage, costSince(a.CostTotal, costStart), a.CostUnknownCalls-unknownStart)
+	run.EndWithDetails(stop, steps, duration, a.runUsage, costSince(a.CostTotal, costStart), a.CostUnknownCalls-unknownStart, details)
 	if a.Trajectory != nil {
 		// The store is bounded once per run, not per event: a directory listing
 		// of at most a few hundred files is cheap, and bounding it here is what
