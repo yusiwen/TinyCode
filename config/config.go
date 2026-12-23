@@ -45,6 +45,12 @@ type ProviderRecordConfig struct {
 	// vendor that rejects it fails the call with the API's message, because
 	// guessing a budget would spend money on a value nobody chose.
 	ThinkingBudgetTokens int `json:"thinking_budget_tokens,omitempty"`
+	// Temperature and Seed are this route's default sampling settings. Nil
+	// means unset (the provider's own default); a pointer to zero is an explicit
+	// choice. A provided request value wins over these defaults, so a failover
+	// takes the target route's default when the request leaves them nil.
+	Temperature *float64 `json:"temperature,omitempty"`
+	Seed        *int     `json:"seed,omitempty"`
 	// PromptCache tells this route how to cache its prompt prefix (roadmap A4).
 	// Absent means "send no cache hints": DeepSeek, OpenAI and Gemini cache a
 	// stable prefix automatically, while Anthropic-style routes only cache what
@@ -559,6 +565,10 @@ type AgentOverride struct {
 	DeniedTools  []string `json:"denied_tools,omitempty"`
 	SystemPrompt string   `json:"system_prompt,omitempty"`
 	Model        string   `json:"model,omitempty"` // "<provider>/<model>", e.g. "deepseek/deepseek-v4-pro"
+	// Temperature and Seed override the route's sampling defaults for this
+	// agent. Nil is unset; a pointer to zero is an explicit zero.
+	Temperature *float64 `json:"temperature,omitempty"`
+	Seed        *int     `json:"seed,omitempty"`
 	// Permissions replaces the agent's built-in ruleset when set (last match
 	// wins, like the built-in rules). It takes precedence over
 	// allowed_tools/denied_tools.
@@ -1158,6 +1168,12 @@ func merge(dst, src Config) Config {
 		}
 		if override.Model != "" {
 			existing.Model = override.Model
+		}
+		if override.Temperature != nil {
+			existing.Temperature = override.Temperature
+		}
+		if override.Seed != nil {
+			existing.Seed = override.Seed
 		}
 		if override.Permissions != nil {
 			existing.Permissions = override.Permissions

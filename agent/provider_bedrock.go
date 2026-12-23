@@ -61,6 +61,8 @@ type BedrockProvider struct {
 	// now is the signing clock. It is a field so a test can sign a request at a
 	// fixed instant instead of asserting on time-varying values.
 	now func() time.Time
+
+	generationDefaults
 }
 
 // NewBedrockProvider creates a Converse provider. An empty base URL derives the
@@ -170,7 +172,8 @@ type bedrockSystemBlock struct {
 }
 
 type bedrockInferenceConfig struct {
-	MaxTokens int `json:"maxTokens,omitempty"`
+	MaxTokens   int      `json:"maxTokens,omitempty"`
+	Temperature *float64 `json:"temperature,omitempty"`
 }
 
 type bedrockToolSpec struct {
@@ -282,6 +285,8 @@ func (p *BedrockProvider) Chat(ctx context.Context, req types.ChatRequest) (*typ
 		resp, err := p.attempt(ctx, model, body, tracker.callbacks())
 		if err == nil {
 			resp.Route, resp.Model = p.route, model
+			temperature, _ := p.samplingFor(req)
+			resp.Sent = sentSampling(temperature, nil)
 			return resp, nil
 		}
 		lastErr = err
@@ -306,8 +311,12 @@ func (p *BedrockProvider) requestBody(req types.ChatRequest) ([]byte, error) {
 		Messages: messages,
 		System:   system,
 	}
-	if req.MaxTokens > 0 {
-		out.InferenceConfig = &bedrockInferenceConfig{MaxTokens: req.MaxTokens}
+	temperature, seed := p.samplingFor(req)
+	if seed != nil {
+		return nil, fmt.Errorf("bedrock: seed is not supported by the Converse inferenceConfig")
+	}
+	if req.MaxTokens > 0 || temperature != nil {
+		out.InferenceConfig = &bedrockInferenceConfig{MaxTokens: req.MaxTokens, Temperature: temperature}
 	}
 
 	if len(req.Tools) > 0 {

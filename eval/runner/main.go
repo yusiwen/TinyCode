@@ -50,6 +50,17 @@ type configuration struct {
 	Model string
 	// MaxSteps overrides the agent's step budget; 0 keeps the built-in one.
 	MaxSteps int
+	// Temperature and Seed override the agent's sampling; nil keeps the route
+	// default. A pointer to zero is an explicit zero-temperature / seed-0 run.
+	Temperature *float64
+	Seed        *int
+}
+
+// samplingPlan is the configured plan recorded on configSummary. It is always
+// non-nil so a new report can state "configured with no explicit sampling",
+// distinct from an old report with no sampling field at all.
+func (c configuration) samplingPlan() *types.Sampling {
+	return &types.Sampling{Temperature: c.Temperature, Seed: c.Seed}
 }
 
 var configurations = []configuration{
@@ -638,9 +649,11 @@ func writeWorkConfig(workDir, recordDir string, cfg configuration) error {
 	// a user's own file uses, so an experiment cannot exercise a code path the
 	// product does not have.
 	type agentOverride struct {
-		SystemPrompt string `json:"system_prompt,omitempty"`
-		Model        string `json:"model,omitempty"`
-		MaxSteps     int    `json:"max_steps,omitempty"`
+		SystemPrompt string   `json:"system_prompt,omitempty"`
+		Model        string   `json:"model,omitempty"`
+		MaxSteps     int      `json:"max_steps,omitempty"`
+		Temperature  *float64 `json:"temperature,omitempty"`
+		Seed         *int     `json:"seed,omitempty"`
 	}
 	type trajectory struct {
 		Dir string `json:"dir"`
@@ -656,9 +669,12 @@ func writeWorkConfig(workDir, recordDir string, cfg configuration) error {
 		LogLevel:    "warn",
 		Trajectory:  trajectory{Dir: recordDir},
 	}
-	if cfg.SystemPrompt != "" || cfg.Model != "" || cfg.MaxSteps > 0 {
+	if cfg.SystemPrompt != "" || cfg.Model != "" || cfg.MaxSteps > 0 || cfg.Temperature != nil || cfg.Seed != nil {
 		document.Agents = map[string]agentOverride{
-			cfg.Mode: {SystemPrompt: cfg.SystemPrompt, Model: cfg.Model, MaxSteps: cfg.MaxSteps},
+			cfg.Mode: {
+				SystemPrompt: cfg.SystemPrompt, Model: cfg.Model, MaxSteps: cfg.MaxSteps,
+				Temperature: cfg.Temperature, Seed: cfg.Seed,
+			},
 		}
 	}
 	if cfg.MaxTokensPerRun > 0 {
@@ -714,6 +730,7 @@ func renderBaseline(dir string) error {
 	if err := json.Unmarshal(data, &report); err != nil {
 		return err
 	}
+	fillStepRanges(&report)
 	// The verdict is derived from the stored summaries rather than trusted from
 	// the file: the rule and its wording live in code, and a render must not
 	// reproduce a sentence the code no longer says. The numbers are untouched.

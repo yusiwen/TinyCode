@@ -85,6 +85,8 @@ type OpenAIProvider struct {
 	// cache is the route's prompt-cache policy (roadmap A4). The zero value sends
 	// no hints, which is what a provider built without configuration does.
 	cache PromptCachePolicy
+
+	generationDefaults
 }
 
 // RouteInfo is implemented by a provider that can say which configuration route
@@ -296,10 +298,17 @@ func (p *OpenAIProvider) Chat(ctx context.Context, req types.ChatRequest) (*type
 	if req.Model != "" {
 		model = req.Model
 	}
+	temperature, seed := p.samplingFor(req)
 	bodyMap := map[string]any{
 		"model":      model,
 		"messages":   rawMsgs,
 		"max_tokens": req.MaxTokens,
+	}
+	if temperature != nil {
+		bodyMap["temperature"] = *temperature
+	}
+	if seed != nil {
+		bodyMap["seed"] = *seed
 	}
 	if len(openaiTools) > 0 {
 		bodyMap["tools"] = openaiTools
@@ -343,6 +352,7 @@ func (p *OpenAIProvider) Chat(ctx context.Context, req types.ChatRequest) (*type
 			// failed over to this provider, and pricing must follow the route
 			// that answered (roadmap A5, S2).
 			resp.Route, resp.Model = p.route, model
+			resp.Sent = sentSampling(temperature, seed)
 			return resp, nil
 		}
 		lastErr = err

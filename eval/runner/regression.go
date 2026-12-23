@@ -35,6 +35,10 @@ type regression struct {
 	// mix without changing the experiment. Empty when either side did not
 	// record reasons.
 	ReasonMix []string `json:"reason_mix,omitempty"`
+	// SamplingMismatch names configurations whose recorded sampling plan
+	// differs between the reports. Their tasks are counted inconclusive; the
+	// rest of the comparison still stands.
+	SamplingMismatch []string `json:"sampling_mismatch,omitempty"`
 	// Note says why the comparison is not comparable, when it is not.
 	Note string `json:"note,omitempty"`
 }
@@ -77,10 +81,15 @@ func compareBaselines(baseline, current baselineReport) regression {
 		reg.Note = "the baseline does not record -limited-budget, so the `limited` rows are counted as inconclusive; re-record the baseline to compare them"
 	}
 	reg.ReasonMix = reasonMixDifferences(baseline, current)
+	skipConfig := samplingMismatches(baseline, current, &reg)
 
 	oldTasks := taskOutcomes(baseline)
 	nowTasks := taskOutcomes(current)
 	for key, old := range oldTasks {
+		if skippedConfig(key, skipConfig) {
+			reg.Inconclusive++
+			continue
+		}
 		if !compareLimited && strings.HasPrefix(key, "limited/") {
 			reg.Inconclusive++
 			continue
@@ -105,6 +114,43 @@ func compareBaselines(baseline, current baselineReport) regression {
 	sort.Strings(reg.Regressed)
 	sort.Strings(reg.Improved)
 	return reg
+}
+
+// samplingMismatches records configurations whose configured sampling plan
+// differs, and returns the names whose task rows stop being comparable. A nil
+// plan is an old report that did not record sampling: unknown, not different.
+func samplingMismatches(baseline, current baselineReport, reg *regression) map[string]bool {
+	old := make(map[string]configSummary, len(baseline.Configurations))
+	for _, cfg := range baseline.Configurations {
+		old[cfg.Name] = cfg
+	}
+	skip := make(map[string]bool)
+	for _, now := range current.Configurations {
+		was, ok := old[now.Name]
+		if !ok || was.Sampling == nil || now.Sampling == nil {
+			continue
+		}
+		if samplingText(was.Sampling) == samplingText(now.Sampling) {
+			continue
+		}
+		skip[now.Name] = true
+		reg.SamplingMismatch = append(reg.SamplingMismatch,
+			fmt.Sprintf("`%s`: sampling %s → %s", now.Name,
+				samplingText(was.Sampling), samplingText(now.Sampling)))
+	}
+	sort.Strings(reg.SamplingMismatch)
+	return skip
+}
+
+// skippedConfig reports whether a task key belongs to a configuration whose
+// sampling changed.
+func skippedConfig(key string, skip map[string]bool) bool {
+	for name := range skip {
+		if strings.HasPrefix(key, name+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // outcome is one task's attempts in one configuration.
@@ -224,6 +270,12 @@ func printRegression(w io.Writer, reg regression) {
 		fmt.Fprintf(w, "No regressions and no improvements the rule can decide.\n\n")
 	}
 	fmt.Fprintf(w, "Unchanged: %d task(s) decided; inconclusive: %d (a partial pass on one side).\n", reg.Unchanged, reg.Inconclusive)
+	if len(reg.SamplingMismatch) > 0 {
+		fmt.Fprintf(w, "\nSampling changed for these configurations, so their task rows are counted inconclusive:\n\n")
+		for _, note := range reg.SamplingMismatch {
+			fmt.Fprintf(w, "- %s\n", note)
+		}
+	}
 	if len(reg.ReasonMix) > 0 {
 		fmt.Fprintf(w, "\nReason mix changed (both sides recorded reasons; a note, not a comparability gate):\n\n")
 		for _, note := range reg.ReasonMix {

@@ -21,8 +21,13 @@ type AgentConfig struct {
 	// the route half selects the provider, the model half overrides that
 	// provider's own default. An empty Route means the session's active
 	// provider, with Model as an override for it (roadmap A5).
-	Route        string
-	Model        string
+	Route string
+	Model string
+	// Temperature and Seed override the route's sampling defaults for this
+	// agent. A nil pointer is "unset" and lets the route decide; a pointer to
+	// zero is an explicit zero-temperature or seed-0 request.
+	Temperature  *float64
+	Seed         *int
 	AllowedTools []string // tool names allowed ("*" = all)
 	DeniedTools  []string // tool names explicitly denied
 	Permissions  Ruleset  // permission rules (replaces DeniedTools, Phase 3)

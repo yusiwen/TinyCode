@@ -74,11 +74,14 @@ func TestLoadProjectContextPrecedence(t *testing.T) {
 // explicit rulesets win, legacy tool lists are translated, unknown agents are
 // ignored and a bad effect is an error.
 func TestApplyAgentOverrides(t *testing.T) {
+	zeroTemp, zeroSeed := 0.0, 0
 	cfg := &config.Config{Agents: map[string]config.AgentOverride{
 		"build": {
 			MaxSteps:     7,
 			SystemPrompt: "be terse",
 			Model:        "deepseek/deepseek-v4-pro",
+			Temperature:  &zeroTemp,
+			Seed:         &zeroSeed,
 			Permissions: []config.AgentRule{
 				{Action: "bash", Resource: "git *", Effect: "deny"},
 			},
@@ -107,6 +110,9 @@ func TestApplyAgentOverrides(t *testing.T) {
 	}
 	if build.Route != "deepseek" || build.Model != "deepseek-v4-pro" {
 		t.Fatalf("build route/model = %q/%q, want the two halves of provider/model", build.Route, build.Model)
+	}
+	if build.Temperature == nil || *build.Temperature != 0 || build.Seed == nil || *build.Seed != 0 {
+		t.Fatalf("build sampling = %v / %v, want the explicit zeros", build.Temperature, build.Seed)
 	}
 	if len(build.Permissions) != 1 {
 		t.Fatalf("build permissions = %#v, want exactly the configured ruleset", build.Permissions)

@@ -65,6 +65,8 @@ type AnthropicProvider struct {
 	// places a breakpoint here; "auto" has no Anthropic equivalent and the
 	// builder refuses it.
 	cache PromptCachePolicy
+
+	generationDefaults
 }
 
 // NewAnthropicProvider creates a native Messages API provider. An empty base URL
@@ -172,13 +174,14 @@ type anthropicThinking struct {
 }
 
 type anthropicRequest struct {
-	Model     string             `json:"model"`
-	MaxTokens int                `json:"max_tokens"`
-	System    []anthropicBlock   `json:"system,omitempty"`
-	Messages  []anthropicMessage `json:"messages"`
-	Tools     []anthropicTool    `json:"tools,omitempty"`
-	Stream    bool               `json:"stream,omitempty"`
-	Thinking  *anthropicThinking `json:"thinking,omitempty"`
+	Model       string             `json:"model"`
+	MaxTokens   int                `json:"max_tokens"`
+	Temperature *float64           `json:"temperature,omitempty"`
+	System      []anthropicBlock   `json:"system,omitempty"`
+	Messages    []anthropicMessage `json:"messages"`
+	Tools       []anthropicTool    `json:"tools,omitempty"`
+	Stream      bool               `json:"stream,omitempty"`
+	Thinking    *anthropicThinking `json:"thinking,omitempty"`
 }
 
 // anthropicUsage keeps every counter a pointer: an absent lane must not read as
@@ -252,6 +255,8 @@ func (p *AnthropicProvider) Chat(ctx context.Context, req types.ChatRequest) (*t
 		resp, err := p.attempt(ctx, body, tracker.callbacks())
 		if err == nil {
 			resp.Route, resp.Model = p.route, model
+			temperature, _ := p.samplingFor(req)
+			resp.Sent = sentSampling(temperature, nil)
 			return resp, nil
 		}
 		lastErr = err
@@ -300,13 +305,21 @@ func (p *AnthropicProvider) requestBody(model string, req types.ChatRequest) ([]
 		// a value the provider can supply.
 		maxTokens = 4096
 	}
+	temperature, seed := p.samplingFor(req)
+	if seed != nil {
+		return nil, fmt.Errorf("anthropic: seed is not supported by the Messages API")
+	}
+	if p.thinkingBudget > 0 && temperature != nil && *temperature != 1 {
+		return nil, fmt.Errorf("anthropic: extended thinking requires temperature 1, got %v", *temperature)
+	}
 
 	out := anthropicRequest{
-		Model:     model,
-		MaxTokens: maxTokens,
-		System:    system,
-		Messages:  messages,
-		Tools:     tools,
+		Model:       model,
+		MaxTokens:   maxTokens,
+		System:      system,
+		Messages:    messages,
+		Tools:       tools,
+		Temperature: temperature,
 	}
 	if req.StreamCallbacks != nil {
 		out.Stream = true

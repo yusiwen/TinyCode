@@ -79,6 +79,7 @@ func (a *Agent) beginTrajectory(prompt string, goal *types.GoalRunInfo) *Traject
 		Model:    model,
 		Prompt:   prompt,
 		Goal:     goal,
+		Sampling: a.samplingPlan(),
 	})
 }
 

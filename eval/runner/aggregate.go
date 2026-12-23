@@ -18,15 +18,19 @@ import (
 
 // taskSummary is one (configuration, task) cell.
 type taskSummary struct {
-	Task         string         `json:"task"`
-	Tier         int            `json:"tier"`
-	Passes       int            `json:"passes"`
-	Reps         int            `json:"reps"`
-	Solved       bool           `json:"solved"`   // a majority of reps passed
-	Agreed       bool           `json:"agreed"`   // every rep agreed
-	Tampered     int            `json:"tampered"` // reps whose test files were edited
-	Killed       int            `json:"killed"`   // reps the runner's bound stopped
-	MedianSteps  int            `json:"median_steps"`
+	Task        string `json:"task"`
+	Tier        int    `json:"tier"`
+	Passes      int    `json:"passes"`
+	Reps        int    `json:"reps"`
+	Solved      bool   `json:"solved"`   // a majority of reps passed
+	Agreed      bool   `json:"agreed"`   // every rep agreed
+	Tampered    int    `json:"tampered"` // reps whose test files were edited
+	Killed      int    `json:"killed"`   // reps the runner's bound stopped
+	MedianSteps int    `json:"median_steps"`
+	// MinSteps and MaxSteps are the observed range over the same non-killed
+	// attempts the median uses; nil when every attempt was killed.
+	MinSteps     *int           `json:"min_steps,omitempty"`
+	MaxSteps     *int           `json:"max_steps,omitempty"`
 	MedianTokens int            `json:"median_tokens"`
 	Stops        map[string]int `json:"stops,omitempty"`
 	// Reasons counts the recorded cause of a stop: stop -> reason -> attempts.
@@ -57,9 +61,12 @@ type passKCell struct {
 
 // configSummary is one configuration's row.
 type configSummary struct {
-	Name            string           `json:"name"`
-	Mode            string           `json:"mode"`
-	MaxTokensPerRun int              `json:"max_tokens_per_run,omitempty"`
+	Name            string `json:"name"`
+	Mode            string `json:"mode"`
+	MaxTokensPerRun int    `json:"max_tokens_per_run,omitempty"`
+	// Sampling is the configured sampling plan for this configuration.
+	// Nil means a report written before sampling was recorded.
+	Sampling        *types.Sampling  `json:"sampling,omitempty"`
 	Tasks           []taskSummary    `json:"tasks"`
 	Tiers           []tierSummary    `json:"tiers"`
 	Solved          int              `json:"solved"`
@@ -68,6 +75,8 @@ type configSummary struct {
 	Runs            int              `json:"runs"`
 	Agreement       float64          `json:"agreement"`
 	MedianSteps     int              `json:"median_steps"`
+	MinSteps        *int             `json:"min_steps,omitempty"`
+	MaxSteps        *int             `json:"max_steps,omitempty"`
 	MedianTokens    int              `json:"median_tokens"`
 	TokensPerSolved int              `json:"tokens_per_solved"`
 	Cost            types.CostTotals `json:"cost,omitempty"`
@@ -180,6 +189,7 @@ func summarise(results []runResult, configs []configuration) (baselineReport, er
 			Name:            cfg.Name,
 			Mode:            cfg.Mode,
 			MaxTokensPerRun: cfg.MaxTokensPerRun,
+			Sampling:        cfg.samplingPlan(),
 			Stops:           make(map[string]int),
 			Reasons:         make(map[string]map[string]int),
 			Tools:           make(map[string]int),
@@ -248,6 +258,9 @@ func summarise(results []runResult, configs []configuration) (baselineReport, er
 		summary.PassAtK = passAtK(byTask, report.Reps)
 		summary.TaskCount = len(taskNames)
 		summary.MedianSteps = medianInt(steps)
+		if lo, hi, ok := stepRange(steps); ok {
+			summary.MinSteps, summary.MaxSteps = &lo, &hi
+		}
 		summary.MedianTokens = medianInt(tokens)
 		if summary.Solved > 0 {
 			total := 0
@@ -312,6 +325,9 @@ func summariseTask(name string, results []runResult) taskSummary {
 	cell.Solved = cell.Passes*2 > cell.Reps // a majority
 	cell.Agreed = cell.Passes == 0 || cell.Passes == cell.Reps
 	cell.MedianSteps = medianInt(steps)
+	if lo, hi, ok := stepRange(steps); ok {
+		cell.MinSteps, cell.MaxSteps = &lo, &hi
+	}
 	cell.MedianTokens = medianInt(tokens)
 	return cell
 }
@@ -396,6 +412,112 @@ func medianInt(values []int) int {
 	return sorted[len(sorted)/2]
 }
 
+// stepRange returns the smallest and largest value, and false for no value:
+// a cell with no usable attempt has no range to print and must not say 0.
+func stepRange(values []int) (min, max int, ok bool) {
+	if len(values) == 0 {
+		return 0, 0, false
+	}
+	min, max = values[0], values[0]
+	for _, value := range values[1:] {
+		if value < min {
+			min = value
+		}
+		if value > max {
+			max = value
+		}
+	}
+	return min, max, true
+}
+
+// stepsText renders a step count with its observed range. With one rep the
+// range is a single draw, which says less than a bare median would suggest; a
+// cell with no usable attempt has no range and says so instead of zero.
+func stepsText(median int, minSteps, maxSteps *int, reps int) string {
+	if minSteps == nil || maxSteps == nil {
+		return "—"
+	}
+	if reps <= 1 {
+		return fmt.Sprintf("%d (single draw)", median)
+	}
+	return fmt.Sprintf("%d (%d–%d)", median, *minSteps, *maxSteps)
+}
+
+// samplingText renders a configured plan. "unset" is a recorded fact on a new
+// report; a nil plan is an old report that never recorded it.
+func samplingText(plan *types.Sampling) string {
+	if plan == nil {
+		return "sampling not recorded"
+	}
+	var parts []string
+	if plan.Temperature != nil {
+		parts = append(parts, fmt.Sprintf("temperature %v", *plan.Temperature))
+	}
+	if plan.Seed != nil {
+		parts = append(parts, fmt.Sprintf("seed %d", *plan.Seed))
+	}
+	if len(parts) == 0 {
+		return "unset"
+	}
+	return strings.Join(parts, ", ")
+}
+
+// printSampling states the configured plan beside the models line, so a reader
+// sees what a step count was produced under before comparing two reports.
+func printSampling(w io.Writer, configs []configSummary) {
+	if len(configs) == 0 {
+		return
+	}
+	recorded := false
+	parts := make([]string, 0, len(configs))
+	for _, cfg := range configs {
+		if cfg.Sampling != nil {
+			recorded = true
+		}
+	}
+	if !recorded {
+		fmt.Fprintf(w, "\nSampling: sampling not recorded.\n\n")
+		return
+	}
+	for _, cfg := range configs {
+		parts = append(parts, fmt.Sprintf("`%s` %s", cfg.Name, samplingText(cfg.Sampling)))
+	}
+	fmt.Fprintf(w, "\nSampling (configured plan): %s.\n\n", strings.Join(parts, "; "))
+}
+
+// fillStepRanges derives min/max steps for a stored report's summaries from its
+// results, which every baseline keeps. A baseline written before min_steps /
+// max_steps existed therefore gains the range on -render, with no new run.
+func fillStepRanges(report *baselineReport) {
+	if report == nil || len(report.Results) == 0 {
+		return
+	}
+	byConfig := make(map[string][]int)
+	byTask := make(map[string][]int)
+	for _, result := range report.Results {
+		if result.Killed {
+			continue
+		}
+		byConfig[result.Configuration] = append(byConfig[result.Configuration], result.Steps)
+		key := result.Configuration + "\x00" + result.Task
+		byTask[key] = append(byTask[key], result.Steps)
+	}
+	for i := range report.Configurations {
+		cfg := &report.Configurations[i]
+		if values := byConfig[cfg.Name]; len(values) > 0 {
+			lo, hi, _ := stepRange(values)
+			cfg.MinSteps, cfg.MaxSteps = &lo, &hi
+		}
+		for j := range cfg.Tasks {
+			cell := &cfg.Tasks[j]
+			if values := byTask[cfg.Name+"\x00"+cell.Task]; len(values) > 0 {
+				lo, hi, _ := stepRange(values)
+				cell.MinSteps, cell.MaxSteps = &lo, &hi
+			}
+		}
+	}
+}
+
 // writeBaseline writes the two committed artifacts.
 func writeBaseline(dir string, report baselineReport) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -431,8 +553,9 @@ func printMarkdown(w io.Writer, report baselineReport) {
 		sort.Strings(names)
 		fmt.Fprintf(w, "Models: %s\n\n", strings.Join(names, ", "))
 	}
+	printSampling(w, report.Configurations)
 
-	fmt.Fprintf(w, "| Configuration | Solved | Pass rate | Reps agreed | Median steps | Median tokens | Tokens per solved task | Killed | Stops |\n")
+	fmt.Fprintf(w, "| Configuration | Solved | Pass rate | Reps agreed | Steps (median, range) | Median tokens | Tokens per solved task | Killed | Stops |\n")
 	fmt.Fprintf(w, "| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
 	killedTotal := 0
 	for _, cfg := range report.Configurations {
@@ -441,9 +564,10 @@ func printMarkdown(w io.Writer, report baselineReport) {
 			rate = float64(cfg.Passes) / float64(cfg.Runs)
 		}
 		killedTotal += cfg.Killed
-		fmt.Fprintf(w, "| `%s` | %d/%d | %.0f%% | %.0f%% | %d | %d | %d | %d | %s |\n",
+		fmt.Fprintf(w, "| `%s` | %d/%d | %.0f%% | %.0f%% | %s | %d | %d | %d | %s |\n",
 			cfg.Name, cfg.Solved, cfg.TaskCount, rate*100, cfg.Agreement*100,
-			cfg.MedianSteps, cfg.MedianTokens, cfg.TokensPerSolved, cfg.Killed, stopsText(cfg.Stops, cfg.Reasons))
+			stepsText(cfg.MedianSteps, cfg.MinSteps, cfg.MaxSteps, report.Reps),
+			cfg.MedianTokens, cfg.TokensPerSolved, cfg.Killed, stopsText(cfg.Stops, cfg.Reasons))
 	}
 	if killedTotal > 0 {
 		// The numbers the kill invalidates have to say so, or a reader takes a
@@ -567,6 +691,7 @@ func printMarkdown(w io.Writer, report baselineReport) {
 			if got.Tampered > 0 {
 				mark += fmt.Sprintf(" (%d tampered)", got.Tampered)
 			}
+			mark += " · steps " + stepsText(got.MedianSteps, got.MinSteps, got.MaxSteps, got.Reps)
 			fmt.Fprintf(w, " %s |", mark)
 		}
 		fmt.Fprintln(w)
