@@ -303,6 +303,33 @@ type ChatResponse struct {
 	// itself leaves them empty, and the caller falls back to its planned route.
 	Route string
 	Model string
+	// Sent is the generation parameter set the provider actually sent, after it
+	// resolved the serving route's defaults over the request's values. The
+	// record reports this rather than the request: a route default or a failover
+	// can make the two differ. A provider that cannot say leaves it nil.
+	Sent *SentParams
+}
+
+// Sampling is the sampling settings a caller asked for. A nil field means the
+// caller left that choice to the provider; a pointer to zero is a real choice,
+// not "unset".
+type Sampling struct {
+	Temperature *float64 `json:"temperature,omitempty"`
+	Seed        *int     `json:"seed,omitempty"`
+}
+
+// SentParams is what a provider actually put on the wire for one call, after
+// applying the defaults of the route that served it. The agent cannot know
+// this: a route default or a failover can change the value between the request
+// and the wire.
+type SentParams struct {
+	MaxTokens   *int     `json:"max_tokens,omitempty"`
+	Temperature *float64 `json:"temperature,omitempty"`
+	Seed        *int     `json:"seed,omitempty"`
+	// SeedSent records whether a seed was written on the wire at all. A
+	// provider can accept the field and ignore its value; this says only what
+	// the harness did.
+	SeedSent bool `json:"seed_sent"`
 }
 
 // ToolDef describes one tool to the LLM (function calling schema).

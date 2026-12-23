@@ -282,3 +282,55 @@ func TestReadRunRefusesAnIDThatIsAPath(t *testing.T) {
 		}
 	}
 }
+
+// TestListRunsReadsTheOptionalRecordFields pins the pointer semantics: a field
+// written as zero reads as a recorded zero, while an absent field stays nil.
+// Both facts matter to a report that must print "not recorded" instead of
+// inventing a value an older record never carried.
+func TestListRunsReadsTheOptionalRecordFields(t *testing.T) {
+	dir := t.TempDir()
+	body := `{"v":1,"type":"run.start","run":"R-1","provider":"route","model":"m","capture":"metadata","sampling":{"temperature":0,"seed":7},"at":"2026-12-23T08:00:00Z"}
+{"v":1,"type":"llm.call","run":"R-1","step":0,"duration_ms":1,"outcome":"empty","route":"route","model":"m","sent":{"max_tokens":8192,"temperature":0,"seed":7,"seed_sent":true},"at":"2026-12-23T08:00:01Z"}
+{"v":1,"type":"run.end","run":"R-1","stop":"error","steps":1,"duration_ms":2,"reason":"provider_error","error":"boom","empty_calls":0,"at":"2026-12-23T08:00:02Z"}
+`
+	writeTrajectoryFile(t, dir, "R-1.jsonl", body)
+
+	runs, err := ListRuns(dir, 0)
+	if err != nil {
+		t.Fatalf("ListRuns: %v", err)
+	}
+	if len(runs) != 1 {
+		t.Fatalf("want one run, got %d", len(runs))
+	}
+	run := runs[0]
+	if run.Reason == nil || *run.Reason != "provider_error" {
+		t.Fatalf("reason = %v, want provider_error", run.Reason)
+	}
+	if run.Error == nil || *run.Error != "boom" {
+		t.Fatalf("error = %v, want boom", run.Error)
+	}
+	if run.EmptyCalls == nil || *run.EmptyCalls != 0 {
+		t.Fatalf("empty_calls = %v, want a recorded 0", run.EmptyCalls)
+	}
+	if run.Sampling == nil || run.Sampling.Temperature == nil || *run.Sampling.Temperature != 0 {
+		t.Fatalf("sampling = %+v, want temperature 0", run.Sampling)
+	}
+	if run.Sampling.Seed == nil || *run.Sampling.Seed != 7 {
+		t.Fatalf("sampling seed = %v, want 7", run.Sampling.Seed)
+	}
+}
+
+// TestAnOlderRecordLeavesOptionalFieldsNil is the other half: an old writer
+// cannot be read as having recorded zero or an empty plan.
+func TestAnOlderRecordLeavesOptionalFieldsNil(t *testing.T) {
+	dir := t.TempDir()
+	writeTrajectoryFile(t, dir, "20261018T070400Z-r1.jsonl", finishedRun)
+	runs, err := ListRuns(dir, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := runs[0]
+	if run.Reason != nil || run.Error != nil || run.EmptyCalls != nil || run.Sampling != nil {
+		t.Fatalf("an old record gained fields: %+v", run)
+	}
+}

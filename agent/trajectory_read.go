@@ -38,9 +38,19 @@ type RunSummary struct {
 	Tokens      types.Usage
 	Cost        types.CostTotals
 	CostUnknown int
-	Started     time.Time
-	Lines       int
-	Complete    bool
+	// Reason and Error explain a non-final stop; EmptyCalls is how many provider
+	// calls returned neither text nor a tool call. Each is a pointer so a file
+	// written before the field existed reads back as "not recorded", distinct
+	// from a recorded zero or an empty string.
+	Reason     *string
+	Error      *string
+	EmptyCalls *int
+	// Sampling is the plan the agent was configured with at run.start. Nil
+	// means the record does not carry it.
+	Sampling *types.Sampling
+	Started  time.Time
+	Lines    int
+	Complete bool
 	// Tools counts the calls per tool name, which is what a reader needs to ask
 	// "which tool does this agent lean on" without loading the file itself.
 	Tools map[string]int
@@ -128,6 +138,7 @@ func readRun(path string) (RunSummary, error) {
 			summary.Model = stringField(event, "model")
 			summary.Capture = stringField(event, "capture")
 			summary.Started = timeField(event, "at")
+			summary.Sampling = samplingField(event)
 			if raw, ok := event["goal"].(map[string]any); ok {
 				summary.Goal = &types.GoalRunInfo{
 					GoalID: stringField(raw, "goal_id"),
@@ -148,6 +159,9 @@ func readRun(path string) (RunSummary, error) {
 			summary.CostUnknown = int(numberField(event, "cost_unknown_calls"))
 			summary.Tokens = tokensField(event)
 			summary.Cost = costField(event)
+			summary.Reason = stringPointerField(event, "reason")
+			summary.Error = stringPointerField(event, "error")
+			summary.EmptyCalls = intPointerField(event, "empty_calls")
 		}
 	}
 	if err := scanner.Err(); err != nil {
@@ -164,6 +178,44 @@ func stringField(event map[string]any, field string) string {
 func numberField(event map[string]any, field string) float64 {
 	value, _ := event[field].(float64)
 	return value
+}
+
+// stringPointerField reads an optional string: absent and null both mean the
+// record does not carry it, while "" is a value the writer did record.
+func stringPointerField(event map[string]any, field string) *string {
+	value, ok := event[field].(string)
+	if !ok {
+		return nil
+	}
+	return &value
+}
+
+// intPointerField reads an optional number the same way.
+func intPointerField(event map[string]any, field string) *int {
+	value, ok := event[field].(float64)
+	if !ok {
+		return nil
+	}
+	n := int(value)
+	return &n
+}
+
+// samplingField reads the run.start plan. An empty object is a recorded plan
+// with no explicit sampling, distinct from a missing field on an old record.
+func samplingField(event map[string]any) *types.Sampling {
+	raw, ok := event["sampling"].(map[string]any)
+	if !ok {
+		return nil
+	}
+	out := &types.Sampling{}
+	if value, ok := raw["temperature"].(float64); ok {
+		out.Temperature = &value
+	}
+	if value, ok := raw["seed"].(float64); ok {
+		seed := int(value)
+		out.Seed = &seed
+	}
+	return out
 }
 
 func timeField(event map[string]any, field string) time.Time {
