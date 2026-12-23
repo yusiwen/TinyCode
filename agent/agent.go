@@ -373,6 +373,18 @@ func (a *Agent) getRoute() string {
 	return ""
 }
 
+// samplingPlan is the configured sampling plan a run records at run.start. It
+// is always a non-nil object: a run configured with no explicit sampling
+// records that as an empty plan, distinct from an old record with no field.
+func (a *Agent) samplingPlan() *types.Sampling {
+	plan := &types.Sampling{}
+	if a.Config != nil {
+		plan.Temperature = a.Config.Temperature
+		plan.Seed = a.Config.Seed
+	}
+	return plan
+}
+
 // providerFor returns the provider that serves one route. An empty route is the
 // agent's own Provider, which is the session's active one.
 //
@@ -751,6 +763,7 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 	// (issue #424).
 	outcome.turn = []types.Message{{Role: types.RoleUser, Content: prompt, Images: images}}
 
+	samplingPlan := a.samplingPlan()
 	step := 0
 	// Resolve max steps from config, falling back to Agent.MaxSteps
 	maxSteps := a.MaxSteps
@@ -889,6 +902,8 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 			Tools:           toolDefs,
 			MaxTokens:       a.MaxTokens,
 			Model:           a.getModel(),
+			Temperature:     samplingPlan.Temperature,
+			Seed:            samplingPlan.Seed,
 			StreamCallbacks: callbacks,
 		})
 		if err != nil {
@@ -1297,6 +1312,8 @@ func (a *Agent) RunWithOutcome(ctx context.Context, prompt string, images []type
 		Tools:           nil, // no tools — LLM must output text only
 		MaxTokens:       a.MaxTokens,
 		Model:           a.getModel(),
+		Temperature:     samplingPlan.Temperature,
+		Seed:            samplingPlan.Seed,
 		StreamCallbacks: summaryCallbacks,
 	})
 	if err != nil {

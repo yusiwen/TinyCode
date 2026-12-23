@@ -204,6 +204,12 @@ func ApplyAgentOverrides(reg *agent.Registry, cfg *config.Config, routes agent.R
 			aCfg.Route = route
 			aCfg.Model = model
 		}
+		if override.Temperature != nil {
+			aCfg.Temperature = override.Temperature
+		}
+		if override.Seed != nil {
+			aCfg.Seed = override.Seed
+		}
 	}
 	return nil
 }

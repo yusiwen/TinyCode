@@ -885,6 +885,16 @@ func validateBackendOptions(typ, label string, policy agent.PromptCachePolicy, p
 				label, typ)
 		}
 	}
+	if pc.Seed != nil {
+		switch typ {
+		case "anthropic", "bedrock":
+			return fmt.Errorf("provider %q: seed is not supported by the %s backend", label, typ)
+		}
+	}
+	if typ == "anthropic" && pc.ThinkingBudgetTokens > 0 && pc.Temperature != nil && *pc.Temperature != 1 {
+		return fmt.Errorf("provider %q: anthropic extended thinking requires temperature 1 (got %v)",
+			label, *pc.Temperature)
+	}
 
 	switch typ {
 	case "ollama":
@@ -1030,6 +1040,14 @@ func buildProviderRegistry(cfg *config.Config, apiKey, model, baseURL string) (*
 		// have; validateBackendOptions refused it on the others.
 		if tb, ok := prov.(interface{ SetThinkingBudget(int) }); ok {
 			tb.SetThinkingBudget(pc.ThinkingBudgetTokens)
+		}
+		if gs, ok := prov.(interface {
+			SetGenerationSettings(agent.GenerationSettings)
+		}); ok {
+			gs.SetGenerationSettings(agent.GenerationSettings{
+				Temperature: pc.Temperature,
+				Seed:        pc.Seed,
+			})
 		}
 
 		// A route is what a price is keyed on: the same model costs differently

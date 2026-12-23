@@ -64,6 +64,8 @@ type OllamaProvider struct {
 	// route never reports a charge, so there is no cost currency to carry: a
 	// declared price for it is denominated by the pricing configuration.
 	route string
+
+	generationDefaults
 }
 
 // SetRouteInfo names the configuration route this provider serves. The cost
@@ -208,6 +210,13 @@ func (p *OllamaProvider) Chat(ctx context.Context, req types.ChatRequest) (*type
 		Stream:   req.StreamCallbacks != nil,
 		Options:  map[string]any{},
 	}
+	temperature, seed := p.samplingFor(req)
+	if temperature != nil {
+		apiReq.Options["temperature"] = *temperature
+	}
+	if seed != nil {
+		apiReq.Options["seed"] = *seed
+	}
 
 	if len(ollamaTools) > 0 {
 		apiReq.Tools = ollamaTools
@@ -235,6 +244,7 @@ func (p *OllamaProvider) Chat(ctx context.Context, req types.ChatRequest) (*type
 			// The route and model that served the call, for pricing and the
 			// record when a failover moved it (roadmap A5, S2).
 			resp.Route, resp.Model = p.route, model
+			resp.Sent = sentSampling(temperature, seed)
 			return resp, nil
 		}
 		lastErr = err

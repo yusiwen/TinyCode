@@ -1,11 +1,17 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/yusiwen/tinycode/agent"
 	"github.com/yusiwen/tinycode/config"
+	"github.com/yusiwen/tinycode/types"
 )
 
 // TestBuildProviderRegistryNativeBackends: each documented type builds the
@@ -91,6 +97,8 @@ func TestValidateBackendOptions(t *testing.T) {
 	explicit1h := agent.PromptCachePolicy{Mode: agent.PromptCacheExplicit, TTL: "1h"}
 	auto := agent.PromptCachePolicy{Mode: agent.PromptCacheAuto}
 	off := agent.PromptCachePolicy{Mode: agent.PromptCacheOff}
+	temp, tempOne := 0.4, 1.0
+	seed := 1
 
 	cases := []struct {
 		name    string
@@ -113,6 +121,14 @@ func TestValidateBackendOptions(t *testing.T) {
 		{"openai thinking", "openai", off, config.ProviderRecordConfig{ThinkingBudgetTokens: 10}, "thinking_budget_tokens"},
 		{"anthropic thinking", "anthropic", off, config.ProviderRecordConfig{ThinkingBudgetTokens: 10}, ""},
 		{"negative thinking", "anthropic", off, config.ProviderRecordConfig{ThinkingBudgetTokens: -1}, "negative"},
+		{"anthropic seed", "anthropic", off, config.ProviderRecordConfig{Seed: &seed}, "seed"},
+		{"bedrock seed", "bedrock", off, config.ProviderRecordConfig{Seed: &seed}, "seed"},
+		{"anthropic thinking temperature", "anthropic", off,
+			config.ProviderRecordConfig{ThinkingBudgetTokens: 10, Temperature: &temp}, "temperature 1"},
+		{"anthropic thinking temperature one", "anthropic", off,
+			config.ProviderRecordConfig{ThinkingBudgetTokens: 10, Temperature: &tempOne}, ""},
+		{"openai seed", "openai", off, config.ProviderRecordConfig{Seed: &seed}, ""},
+		{"gemini seed", "gemini", off, config.ProviderRecordConfig{Seed: &seed}, ""},
 	}
 
 	for _, tc := range cases {
@@ -178,5 +194,36 @@ func TestProviderKeyFallbacks(t *testing.T) {
 	delete(env, "GEMINI_API_KEY")
 	if got := resolveProviderKey(config.ProviderRecordConfig{Name: "gem", Type: "gemini"}, false, "", get); got != "google-key" {
 		t.Errorf("GOOGLE_API_KEY fallback = %q", got)
+	}
+}
+
+// TestBuildProviderRegistryAppliesSamplingDefaults: the route's config value
+// reaches the provider main.go constructs, and a zero is written on the wire
+// rather than read as unset.
+func TestBuildProviderRegistryAppliesSamplingDefaults(t *testing.T) {
+	var gotBody map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotBody = map[string]any{}
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ok"}}]}`)
+	}))
+	defer srv.Close()
+
+	zero, zeroSeed := 0.0, 0
+	cfg := &config.Config{Providers: []config.ProviderRecordConfig{{
+		Name: "sampled", Type: "openai", Model: "m", BaseURL: srv.URL,
+		Temperature: &zero, Seed: &zeroSeed,
+	}}}
+	reg, err := buildProviderRegistry(cfg, "", "", "")
+	if err != nil {
+		t.Fatalf("buildProviderRegistry: %v", err)
+	}
+	if _, err := reg.Current().Chat(context.Background(), types.ChatRequest{
+		Messages: []types.Message{{Role: types.RoleUser, Content: "hi"}}, MaxTokens: 1,
+	}); err != nil {
+		t.Fatalf("Chat: %v", err)
+	}
+	if gotBody["temperature"] != 0.0 || gotBody["seed"] != 0.0 {
+		t.Fatalf("body sampling = %v / %v, want the configured explicit zeros", gotBody["temperature"], gotBody["seed"])
 	}
 }

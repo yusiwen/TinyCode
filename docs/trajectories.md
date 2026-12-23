@@ -40,8 +40,8 @@ UTC) and, when known, `parent`, `session` and `agent`.
 
 | `type` | Written when | Carries |
 | --- | --- | --- |
-| `run.start` | the run opens, before anything takes time | `provider`, `model` (the route the run was **planned** on), `capture`, `prompt` (digest), `goal` (`goal_id`, `round`, `source`) when the run serves a goal |
-| `llm.call` | a provider call returns, one per call | `step`, `duration_ms`, `ttft_ms` (only when something streamed), `outcome` (`final`/`tool_calls`/`empty`), `tokens`, `cost`, `route`, `model` (the route that **served** it) |
+| `run.start` | the run opens, before anything takes time | `provider`, `model` (the route the run was **planned** on), `capture`, `prompt` (digest), `goal` (`goal_id`, `round`, `source`) when the run serves a goal, `sampling` (the configured plan) |
+| `llm.call` | a provider call returns, one per call | `step`, `duration_ms`, `ttft_ms` (only when something streamed), `outcome` (`final`/`tool_calls`/`empty`), `tokens`, `cost`, `route`, `model` (the route that **served** it), `sent` (the generation parameters the serving route actually put on the wire) |
 | `route.failover` | a call is about to be sent to another route | `step`, `from`, `to`, `reason` (`rate_limit`/`server_error`/`timeout`/`network`/`protocol`/`status`) |
 | `tool.call` | one tool call finishes, in call order | `step`, `call`, `tool`, `args` (digest), `result` (digest), `duration_ms`, `status` |
 | `step.end` | the step that made the call finishes | `step`, `duration_ms` |
@@ -75,6 +75,15 @@ equals the stop. It is absent from records written before the field existed, and
 report reads that absence as "not recorded". `error` is the bounded error text and is
 written only when capture is `full`; `reason` is metadata and is always present on a new
 record whose stop is non-final.
+
+`sampling` on `run.start` is the plan the agent was configured with: `{temperature, seed}`.
+An empty object is a new record that configured neither (the provider's default applies);
+an absent field is an old record that never recorded it. `sent` on `llm.call` is the
+other side: what the serving route actually put on the wire, after its own default was
+applied and after any failover — `{temperature, seed, seed_sent}`. A pointer to zero is
+a real value, so an explicit temperature 0 is recorded as 0 and is distinct from an
+absent field. `seed_sent` says only that the harness wrote the field; a compatible
+gateway may accept and ignore it.
 
 **Sizes and digests.** `prompt`, `args` and `result` are `{sha256, chars}`, so two
 runs can be compared and deduplicated without reading either payload. With

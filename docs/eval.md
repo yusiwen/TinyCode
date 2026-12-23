@@ -301,7 +301,8 @@ TINYCODE_EVAL=1 go run ./eval/runner -variants /tmp/variants.json -repo-tasks ev
 ```
 
 Each variant is written into its work copy as the **product's own** config keys (`agents.<mode>.system_prompt`,
-`.model`, `.max_steps`), so an experiment cannot exercise a code path a user could not reach. The mode picks
+`.model`, `.max_steps`, `.temperature`, `.seed`), so an experiment cannot exercise a code path a user could
+not reach. The mode picks
 which built-in agent the variant is; the prompt replaces that agent's prompt rather than adding to it.
 
 **The comparison rule, registered before the data:**
@@ -317,6 +318,29 @@ solve count turns into a cost decision a person has to make.
 the rule says inconclusive instead of pretending. A variant currently changes the prompt, the model and the step
 and token budgets — not the tool allow/deny lists or the skill set; those would be more overlay keys, and the
 issue records that as the follow-up if a comparison needs them.
+
+## What a step count is comparable to
+
+`steps` is a measure of one draw, not a property of the task: the same binary with the same configuration
+read 4, 20, 17 and 24 steps on one task in six repetitions. The per-task table therefore prints the median
+with the observed range over the non-killed attempts and the cell's own repetition count; a range over one
+repetition is printed as `single draw`, not as a range. The summary table carries the same median and
+range.
+
+A step count is comparable only under **the same configuration, the same driver and the same sampling**.
+`temperature` and `seed` can be set per provider route and overridden per agent (or per variant). The
+attempt's `run.start.sampling` records the configured plan, and every `llm.call.sent` records the
+generation parameters the route that served the call actually put on the wire. A seed is best effort: a
+compatible gateway can accept it and ignore it, so the record says what the harness sent, not that the
+provider honours it. A report written before sampling was recorded says `sampling not recorded`, and
+`compareBaselines` treats that as unknown — never as a different sampling. When both sides recorded a
+different plan for a configuration, that configuration's task rows are counted inconclusive and the
+change is printed; the other configurations are still compared.
+
+The in-repo runner launches `bin/tinycode` as a subprocess per attempt (`eval/runner/main.go`). That is the
+driver its numbers describe; a number from another driver is not comparable just because the binary and
+the config file are the same. Where two drivers disagree — the `reverse-words` 4/20/17/24 spread — the
+difference is a property of the driver, not something a seed field explains away.
 
 ## The regression baseline
 

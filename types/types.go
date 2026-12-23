@@ -79,10 +79,15 @@ type MemoryStore interface {
 
 // ChatRequest holds parameters for an LLM chat call.
 type ChatRequest struct {
-	Messages        []Message
-	Tools           []ToolDef
-	MaxTokens       int
-	Model           string           // optional: override provider's default model
+	Messages  []Message
+	Tools     []ToolDef
+	MaxTokens int
+	Model     string // optional: override provider's default model
+	// Temperature and Seed are the sampling settings the caller asks for. A
+	// nil pointer leaves the choice to the route; a pointer to zero is an
+	// explicit zero, which is a different request.
+	Temperature     *float64
+	Seed            *int
 	StreamCallbacks *StreamCallbacks // optional SSE callbacks for real-time display
 }
 

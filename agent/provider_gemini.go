@@ -44,6 +44,8 @@ type GeminiProvider struct {
 	route        string
 	costCurrency string
 	cache        PromptCachePolicy
+
+	generationDefaults
 }
 
 // NewGeminiProvider creates a native Generative Language API provider. An empty
@@ -148,6 +150,8 @@ type geminiThinkingConfig struct {
 
 type geminiGenerationConfig struct {
 	MaxOutputTokens int                   `json:"maxOutputTokens,omitempty"`
+	Temperature     *float64              `json:"temperature,omitempty"`
+	Seed            *int                  `json:"seed,omitempty"`
 	ThinkingConfig  *geminiThinkingConfig `json:"thinkingConfig,omitempty"`
 }
 
@@ -229,6 +233,8 @@ func (p *GeminiProvider) Chat(ctx context.Context, req types.ChatRequest) (*type
 		resp, err := p.attempt(ctx, model, body, tracker.callbacks())
 		if err == nil {
 			resp.Route, resp.Model = p.route, model
+			temperature, seed := p.samplingFor(req)
+			resp.Sent = sentSampling(temperature, seed)
 			return resp, nil
 		}
 		lastErr = err
@@ -314,6 +320,7 @@ func (p *GeminiProvider) requestBody(req types.ChatRequest) ([]byte, error) {
 	if req.MaxTokens > 0 {
 		gen.MaxOutputTokens = req.MaxTokens
 	}
+	gen.Temperature, gen.Seed = p.samplingFor(req)
 	if p.thinkingBudget > 0 {
 		gen.ThinkingConfig = &geminiThinkingConfig{
 			IncludeThoughts: true,
