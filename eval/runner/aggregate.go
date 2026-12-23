@@ -29,7 +29,11 @@ type taskSummary struct {
 	MedianSteps  int            `json:"median_steps"`
 	MedianTokens int            `json:"median_tokens"`
 	Stops        map[string]int `json:"stops,omitempty"`
-	Tools        map[string]int `json:"tools,omitempty"`
+	// Reasons counts the recorded cause of a stop: stop -> reason -> attempts.
+	// It is nil on a report written before reasons were recorded; a non-nil
+	// map with no entry for a stop means the stop had no separate reason.
+	Reasons map[string]map[string]int `json:"reasons,omitempty"`
+	Tools   map[string]int            `json:"tools,omitempty"`
 }
 
 // tierSummary is one (configuration, tier) cell: the row a gradient is read from.
@@ -68,8 +72,11 @@ type configSummary struct {
 	TokensPerSolved int              `json:"tokens_per_solved"`
 	Cost            types.CostTotals `json:"cost,omitempty"`
 	Stops           map[string]int   `json:"stops,omitempty"`
-	Tools           map[string]int   `json:"tools,omitempty"`
-	MissingRecords  int              `json:"missing_records"`
+	// Reasons counts the recorded cause of a stop: stop -> reason -> attempts.
+	// Nil on a report written before reasons were recorded.
+	Reasons        map[string]map[string]int `json:"reasons,omitempty"`
+	Tools          map[string]int            `json:"tools,omitempty"`
+	MissingRecords int                       `json:"missing_records"`
 	// Killed counts the attempts the runner's wall-clock bound stopped. They are
 	// failures, and they are left out of the median and per-solved rows: their
 	// steps and tokens are a prefix, not a result (issue #336).
@@ -174,6 +181,7 @@ func summarise(results []runResult, configs []configuration) (baselineReport, er
 			Mode:            cfg.Mode,
 			MaxTokensPerRun: cfg.MaxTokensPerRun,
 			Stops:           make(map[string]int),
+			Reasons:         make(map[string]map[string]int),
 			Tools:           make(map[string]int),
 		}
 		byTask := make(map[string][]runResult)
@@ -187,6 +195,7 @@ func summarise(results []runResult, configs []configuration) (baselineReport, er
 			}
 			if result.Stop != "" {
 				summary.Stops[result.Stop]++
+				addReasonCount(summary.Reasons, result.Stop, result.Reason)
 			}
 			for tool, count := range result.Tools {
 				summary.Tools[tool] += count
@@ -268,7 +277,11 @@ func summarise(results []runResult, configs []configuration) (baselineReport, er
 
 // summariseTask folds one cell's attempts.
 func summariseTask(name string, results []runResult) taskSummary {
-	cell := taskSummary{Task: name, Reps: len(results), Stops: make(map[string]int), Tools: make(map[string]int)}
+	cell := taskSummary{
+		Task: name, Reps: len(results),
+		Stops: make(map[string]int), Reasons: make(map[string]map[string]int),
+		Tools: make(map[string]int),
+	}
 	if len(results) > 0 {
 		cell.Tier = results[0].Tier
 	}
@@ -282,6 +295,7 @@ func summariseTask(name string, results []runResult) taskSummary {
 		}
 		if result.Stop != "" {
 			cell.Stops[result.Stop]++
+			addReasonCount(cell.Reasons, result.Stop, result.Reason)
 		}
 		if result.Killed {
 			cell.Killed++
@@ -300,6 +314,21 @@ func summariseTask(name string, results []runResult) taskSummary {
 	cell.MedianSteps = medianInt(steps)
 	cell.MedianTokens = medianInt(tokens)
 	return cell
+}
+
+// addReasonCount counts the recorded reason under its stop. A nil reason is not
+// a reason: an old record stays distinguishable from one that recorded the
+// stop's own name as its cause.
+func addReasonCount(reasons map[string]map[string]int, stop string, reason *string) {
+	if reasons == nil || reason == nil || *reason == "" {
+		return
+	}
+	byReason := reasons[stop]
+	if byReason == nil {
+		byReason = make(map[string]int)
+		reasons[stop] = byReason
+	}
+	byReason[*reason]++
 }
 
 // judge answers the abandonment condition, stated before the data.
@@ -414,13 +443,14 @@ func printMarkdown(w io.Writer, report baselineReport) {
 		killedTotal += cfg.Killed
 		fmt.Fprintf(w, "| `%s` | %d/%d | %.0f%% | %.0f%% | %d | %d | %d | %d | %s |\n",
 			cfg.Name, cfg.Solved, cfg.TaskCount, rate*100, cfg.Agreement*100,
-			cfg.MedianSteps, cfg.MedianTokens, cfg.TokensPerSolved, cfg.Killed, stopsText(cfg.Stops))
+			cfg.MedianSteps, cfg.MedianTokens, cfg.TokensPerSolved, cfg.Killed, stopsText(cfg.Stops, cfg.Reasons))
 	}
 	if killedTotal > 0 {
 		// The numbers the kill invalidates have to say so, or a reader takes a
 		// zero for a measured value (issue #336).
 		fmt.Fprintf(w, "\n**%d attempt(s) were killed by the runner's wall-clock bound.** They count as failures and are excluded from the median steps, median tokens and tokens-per-solved-task rows: a killed attempt never reached a stop, so what it recorded is a prefix, not a result. Raise `-timeout` if they are a large share.\n", killedTotal)
 	}
+	printSolvedNonFinal(w, report.Results)
 
 	fmt.Fprintf(w, "\n**Verdict.** ")
 	if report.Verdict.Met {
@@ -559,7 +589,7 @@ func printMarkdown(w io.Writer, report baselineReport) {
 
 // stopsText renders the stop vocabulary in a fixed order, so a report diff is
 // readable.
-func stopsText(stops map[string]int) string {
+func stopsText(stops map[string]int, reasons map[string]map[string]int) string {
 	if len(stops) == 0 {
 		return "—"
 	}
@@ -568,19 +598,116 @@ func stopsText(stops map[string]int) string {
 	seen := make(map[string]bool)
 	for _, name := range order {
 		if count, ok := stops[name]; ok && count > 0 {
-			parts = append(parts, fmt.Sprintf("%s %d", name, count))
+			parts = append(parts, stopText(name, count, reasons[name]))
 			seen[name] = true
 		}
 	}
 	rest := make([]string, 0)
 	for name, count := range stops {
 		if !seen[name] && count > 0 {
-			rest = append(rest, fmt.Sprintf("%s %d", name, count))
+			rest = append(rest, stopText(name, count, reasons[name]))
 		}
 	}
 	sort.Strings(rest)
 	parts = append(parts, rest...)
 	return strings.Join(parts, ", ")
+}
+
+// stopText renders one stop count and, when reasons were recorded for it, the
+// reasons that differ from the stop itself. An old record has no reason map:
+// for the two stops whose cause used to be ambiguous (error, cancelled) the
+// report says so rather than guessing a class.
+func stopText(stop string, count int, reasons map[string]int) string {
+	text := fmt.Sprintf("%s %d", stop, count)
+	extras := make([]string, 0, len(reasons))
+	recorded := 0
+	for reason, n := range reasons {
+		recorded += n
+		if n > 0 && reason != stop {
+			extras = append(extras, fmt.Sprintf("%s %d", reason, n))
+		}
+	}
+	if missing := count - recorded; missing > 0 && (stop == "error" || stop == "cancelled") {
+		// An old record has no reason map; a mixed one can have both kinds.
+		extras = append(extras, fmt.Sprintf("reason not recorded %d", missing))
+	}
+	if len(extras) > 0 {
+		sort.Strings(extras)
+		return text + " (" + strings.Join(extras, ", ") + ")"
+	}
+	return text
+}
+
+// solvedNonFinalPanel returns the attempts whose stop contradicts the reading a
+// stop-only report invites: the grade passed, but the run did not end `final`.
+// That is the one direction worth a panel; a final stop with a failed grade is
+// an ordinary wrong answer and belongs to failure_class, not here.
+func solvedNonFinalPanel(results []runResult) []runResult {
+	rows := make([]runResult, 0)
+	for _, result := range results {
+		if result.Pass && result.Stop != "" && result.Stop != types.RunStopFinal {
+			rows = append(rows, result)
+		}
+	}
+	sort.SliceStable(rows, func(i, j int) bool {
+		if rows[i].Stop != rows[j].Stop {
+			return rows[i].Stop < rows[j].Stop
+		}
+		ri, rj := reasonText(rows[i]), reasonText(rows[j])
+		if ri != rj {
+			return ri < rj
+		}
+		if rows[i].Configuration != rows[j].Configuration {
+			return rows[i].Configuration < rows[j].Configuration
+		}
+		if rows[i].Task != rows[j].Task {
+			return rows[i].Task < rows[j].Task
+		}
+		return rows[i].Rep < rows[j].Rep
+	})
+	return rows
+}
+
+// reasonText is what the panel prints in its Reason column. A stop that is its
+// own cause (budget, blocked, step_limit) has no separate reason to show; for
+// the stops whose cause used to be ambiguous, an old record says so.
+func reasonText(result runResult) string {
+	if result.Reason != nil && *result.Reason != "" {
+		return *result.Reason
+	}
+	if result.Stop == types.RunStopError || result.Stop == types.RunStopCancelled {
+		return "reason not recorded"
+	}
+	return "—"
+}
+
+// printSolvedNonFinal writes the panel from results, so a stored baseline can
+// be re-rendered after reasons were added without paying for a new run.
+func printSolvedNonFinal(w io.Writer, results []runResult) {
+	rows := solvedNonFinalPanel(results)
+	if len(rows) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "\n## Solved with a non-final stop\n\n")
+	fmt.Fprintf(w, "%d attempt(s) passed the grade while ending non-final. `stop` says how the run ended, not whether the work was done; a report grouped by `stop` alone would count these as failures. `limited`/`budget` is the documented expected case: the work landed before the budget cut the run.\n\n", len(rows))
+
+	stops := make(map[string]int)
+	reasons := make(map[string]map[string]int)
+	for _, row := range rows {
+		stops[row.Stop]++
+		if row.Reason != nil && *row.Reason != "" {
+			if reasons[row.Stop] == nil {
+				reasons[row.Stop] = make(map[string]int)
+			}
+			reasons[row.Stop][*row.Reason]++
+		}
+	}
+	fmt.Fprintf(w, "By stop and reason: %s.\n\n", stopsText(stops, reasons))
+	fmt.Fprintf(w, "| Configuration | Task | Rep | Stop | Reason |\n| --- | --- | --- | --- | --- |\n")
+	for _, row := range rows {
+		fmt.Fprintf(w, "| `%s` | `%s` | %d | %s | %s |\n",
+			row.Configuration, row.Task, row.Rep, row.Stop, reasonText(row))
+	}
 }
 
 func columnNames(configs []configSummary) []string {

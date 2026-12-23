@@ -110,6 +110,13 @@ func TestRunOutcomeNamesHowTheRunEnded(t *testing.T) {
 			if out.Steps != tc.steps {
 				t.Fatalf("steps = %d, want %d", out.Steps, tc.steps)
 			}
+			if tc.want == types.RunStopFinal {
+				if out.Reason != nil {
+					t.Fatalf("reason = %q on a final stop, want nil", *out.Reason)
+				}
+			} else if out.Reason == nil || *out.Reason != tc.want {
+				t.Fatalf("reason = %v, want %q (a stop that is its own cause)", out.Reason, tc.want)
+			}
 			if !strings.Contains(out.Answer, tc.body) {
 				t.Fatalf("answer = %q, want it to contain %q", out.Answer, tc.body)
 			}
@@ -125,6 +132,9 @@ func TestRunOutcomeNamesHowTheRunEnded(t *testing.T) {
 			}
 			if got := number(t, ends[0], "steps"); int(got) != out.Steps {
 				t.Fatalf("trajectory steps = %v, result steps = %d", got, out.Steps)
+			}
+			if tc.want != types.RunStopFinal && ends[0]["reason"] != tc.want {
+				t.Fatalf("trajectory reason = %v, want %q", ends[0]["reason"], tc.want)
 			}
 		})
 	}
@@ -168,6 +178,9 @@ func TestRunOutcomeReportsCancellation(t *testing.T) {
 	if got.result.Stop != types.RunStopCancelled {
 		t.Fatalf("stop = %q, want %q", got.result.Stop, types.RunStopCancelled)
 	}
+	if got.result.Reason == nil || *got.result.Reason != "ctx_cancelled" {
+		t.Fatalf("reason = %v, want ctx_cancelled", got.result.Reason)
+	}
 
 	_, events := onlyRun(t, dir)
 	ends := ofType(events, TrajectoryRunEnd)
@@ -176,6 +189,9 @@ func TestRunOutcomeReportsCancellation(t *testing.T) {
 	}
 	if ends[0]["stop"] != types.RunStopCancelled {
 		t.Fatalf("trajectory stop = %v, want %s", ends[0]["stop"], types.RunStopCancelled)
+	}
+	if ends[0]["reason"] != "ctx_cancelled" {
+		t.Fatalf("trajectory reason = %v, want ctx_cancelled", ends[0]["reason"])
 	}
 }
 

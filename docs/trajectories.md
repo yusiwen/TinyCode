@@ -45,7 +45,7 @@ UTC) and, when known, `parent`, `session` and `agent`.
 | `route.failover` | a call is about to be sent to another route | `step`, `from`, `to`, `reason` (`rate_limit`/`server_error`/`timeout`/`network`/`protocol`/`status`) |
 | `tool.call` | one tool call finishes, in call order | `step`, `call`, `tool`, `args` (digest), `result` (digest), `duration_ms`, `status` |
 | `step.end` | the step that made the call finishes | `step`, `duration_ms` |
-| `run.end` | the run stops, whatever the reason | `stop`, `steps`, `duration_ms`, `tokens`, `cost`, `cost_unknown_calls` |
+| `run.end` | the run stops, whatever the reason | `stop`, `reason`, `error` (full capture only), `steps`, `duration_ms`, `tokens`, `cost`, `cost_unknown_calls` |
 
 `route` on `llm.call` differs from `run.start`'s `provider` only when a failover moved that call: the
 run's plan is recorded once, and each call says who answered it, so the cost of a moved call is
@@ -67,6 +67,14 @@ separate automatic rounds from human work without inferring it from the prompt.
 | `step_limit` | the step budget ran out and the forced summary was asked for |
 | `cancelled` | the context was cancelled |
 | `error` | the provider call or the summary call failed |
+
+`reason` names why a non-final stop happened: for `error` it is `provider_error`,
+`resolve_error`, `step_limit_summary_failed` or `other_error`; for `cancelled` it is
+`ctx_cancelled`; where the stop is its own cause (`budget`, `blocked`, `step_limit`) it
+equals the stop. It is absent from records written before the field existed, and the
+report reads that absence as "not recorded". `error` is the bounded error text and is
+written only when capture is `full`; `reason` is metadata and is always present on a new
+record whose stop is non-final.
 
 **Sizes and digests.** `prompt`, `args` and `result` are `{sha256, chars}`, so two
 runs can be compared and deduplicated without reading either payload. With

@@ -171,12 +171,18 @@ func TestATamperedAttemptCountsAsAFailure(t *testing.T) {
 // TestStopsTextIsOrdered keeps a report diff readable: the same stops always
 // print in the same order.
 func TestStopsTextIsOrdered(t *testing.T) {
-	got := stopsText(map[string]int{"error": 1, "final": 3, "budget": 2})
-	if got != "final 3, budget 2, error 1" {
+	got := stopsText(map[string]int{"error": 1, "final": 3, "budget": 2}, nil)
+	if got != "final 3, budget 2, error 1 (reason not recorded 1)" {
 		t.Fatalf("stops = %q", got)
 	}
-	if stopsText(nil) != "—" {
-		t.Fatalf("empty stops = %q", stopsText(nil))
+	got = stopsText(map[string]int{"error": 3}, map[string]map[string]int{
+		"error": {"provider_error": 2, "other_error": 1},
+	})
+	if got != "error 3 (other_error 1, provider_error 2)" {
+		t.Fatalf("stops with reasons = %q", got)
+	}
+	if stopsText(nil, nil) != "—" {
+		t.Fatalf("empty stops = %q", stopsText(nil, nil))
 	}
 }
 
