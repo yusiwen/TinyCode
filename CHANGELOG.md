@@ -13,6 +13,15 @@ written to stand alone; the entries below it are the full record.
 
 ## Unreleased
 
+### The module task set has a fingerprint, so a comparison cannot silently change it
+
+`report.Corpus` used to be recorded for repository tasks only, so adding or editing a task in
+`eval/tasks` changed the experiment without a comparison refusing it — and a model-axis report
+(roadmap F6) compared over a changed task list would report the task change as a model effect.
+`moduleCorpusDigest` hashes task names and their `PROMPT` files, `corpusForRun` picks the digest for
+whichever task set a run measured (repository tasks, module tasks, or none for a hidden spike), the
+report prints the corpus it measured, and two different corpora are refused by the comparison.
+
 ### Fault injection: a tool that fails, by name
 
 Roadmap F7 asked whether a run still solves the task when a tool does not do what it says. Nothing in the

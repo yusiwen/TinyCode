@@ -604,6 +604,9 @@ func printMarkdown(w io.Writer, report baselineReport) {
 	fmt.Fprintf(w, "# The evaluation signal, measured\n\n")
 	fmt.Fprintf(w, "Generated %s. `TINYCODE_EVAL=1 go run ./eval/runner`\n\n", report.GeneratedAt)
 	fmt.Fprintf(w, "%d runs, %d repetitions per (configuration x task).\n\n", report.Runs, report.Reps)
+	if report.Corpus != "" {
+		fmt.Fprintf(w, "Corpus: `%s` (the task set this report measured; a comparison against another corpus is refused).\n\n", shortDigest(report.Corpus))
+	}
 	printKnobs(w, report)
 
 	if len(report.Models) > 0 {

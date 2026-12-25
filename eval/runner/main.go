@@ -285,13 +285,11 @@ func main() {
 	if len(report.Configurations) > 1 {
 		report.AB = compareVariants(report)
 	}
-	if *repoTasks != "" {
-		// A baseline is only comparable against the corpus that produced it, so the
-		// report says which one that was.
-		if digest, err := corpusDigest(*repoTasks); err == nil {
-			report.Corpus = digest
-		}
-	}
+	// A baseline is only comparable against the corpus that produced it, so the
+	// report says which one that was — the repository tasks or the module tasks
+	// (roadmap F6: the task list stays fixed, adding a task invalidates the
+	// comparison).
+	report.Corpus = corpusForRun(*repoTasks, *tasksDir, *hidden)
 	if *baselinePath != "" {
 		baseline, err := loadBaseline(*baselinePath)
 		if err != nil {

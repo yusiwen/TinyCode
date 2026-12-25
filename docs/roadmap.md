@@ -36,8 +36,9 @@ grep -Ec '^[|] [A-H][0-9] [|] .* [|] (Delivered —|Refuted|In progress|Not star
 ```
 
 **Open work**: H4's S1–S3 are delivered; S4 is filed as
-[#431](https://github.com/yusiwen/TinyCode/issues/431) and not started, so nothing else on this roadmap
-is picked up. B7–B10 were filed on 2026-12-23 (B7 #434, B8 #435, B9 #436, B10 #437) and are records,
+[#431](https://github.com/yusiwen/TinyCode/issues/431) and not started. F6 and F7 are in progress on the
+report side only: their paid measurements — a model-axis run and a fault-injection smoke test — have not
+been made. B7–B10 were filed on 2026-12-23 (B7 #434, B8 #435, B9 #436, B10 #437) and are records,
 not commitments. Off-roadmap work still open is
 [#302](https://github.com/yusiwen/TinyCode/issues/302) — B1's remaining slice, the Hindsight adapter's
 contract against a real deployment. Steering input while a run streams

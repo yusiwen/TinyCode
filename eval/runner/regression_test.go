@@ -272,3 +272,91 @@ func TestStepBudgetsResolveDefaultsAndOverrides(t *testing.T) {
 		t.Errorf("plan default = %d", budgets["plan"])
 	}
 }
+
+// TestModuleCorpusDigestTracksTheTaskSet: roadmap F6 fixes the task list, so the
+// module corpus is fingerprinted too — a report says which task set it measured,
+// and editing or adding a task makes two reports incomparable, the way it
+// already did for repository tasks.
+func TestModuleCorpusDigestTracksTheTaskSet(t *testing.T) {
+	dir := t.TempDir()
+	writeTask := func(name, prompt string) {
+		t.Helper()
+		taskDir := filepath.Join(dir, name)
+		if err := os.MkdirAll(taskDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(taskDir, "PROMPT"), []byte(prompt), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeTask("a", "make it pass")
+	writeTask("b", "fix the bug")
+
+	first, err := moduleCorpusDigest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := moduleCorpusDigest(dir)
+	if err != nil || again != first {
+		t.Fatalf("digest is not stable: %q then %q (%v)", first, again, err)
+	}
+	if len(first) != 64 {
+		t.Errorf("digest = %q, want a sha256 hex", first)
+	}
+
+	writeTask("a", "make it pass, with a cap")
+	edited, err := moduleCorpusDigest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if edited == first {
+		t.Error("editing a task's prompt did not change the corpus digest")
+	}
+
+	writeTask("c", "a new task")
+	added, err := moduleCorpusDigest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if added == edited {
+		t.Error("adding a task did not change the corpus digest")
+	}
+
+	// A corpus whose digest changed is refused by the comparison, the same rule
+	// the repository-task digest already enforces.
+	baseline := reportOf("first", outcomeCase{"build", "a", 2, 2})
+	baseline.Corpus = first
+	current := reportOf("second", outcomeCase{"build", "a", 0, 2})
+	current.Corpus = added
+	if reg := compareBaselines(baseline, current); reg.Comparable {
+		t.Fatal("compared two different module corpora")
+	}
+}
+
+// TestCorpusForRunPicksTheTaskSet: the module tasks when no -repo-tasks is given,
+// the repository tasks with it, and nothing for a hidden-test spike.
+func TestCorpusForRunPicksTheTaskSet(t *testing.T) {
+	module := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(module, "a"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(module, "a", "PROMPT"), []byte("p"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repos := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(repos, "rt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repos, "rt", "TASK"), []byte("repo task"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := corpusForRun("", module, ""); got == "" {
+		t.Error("module corpus has no fingerprint")
+	}
+	if got := corpusForRun(repos, module, ""); got == "" {
+		t.Error("repository corpus has no fingerprint")
+	}
+	if got := corpusForRun("", module, "hidden"); got != "" {
+		t.Errorf("a hidden spike got a fingerprint: %q", got)
+	}
+}
