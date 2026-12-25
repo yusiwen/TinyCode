@@ -455,9 +455,12 @@ flip that no repetition disagrees with. "No regressions" therefore means "nothin
 
 Two guardrails come with it:
 
-- **The corpus is fingerprinted.** A report carries a digest of the task set (the `TASK` files it measured), and
-  a comparison across two different corpora is refused rather than answered: per-task comparison of different
-  task sets is meaningless. Adding a task therefore requires re-measuring the baseline.
+- **The corpus is fingerprinted.** A report carries a digest of the task set it measured — task names and
+  `TASK` files for repository tasks, task names and `PROMPT` files for the module tasks — and a comparison
+  across two different corpora is refused rather than answered: per-task comparison of different task sets
+  is meaningless. Adding or editing a task therefore requires re-measuring the baseline. The model axis
+  (roadmap F6) needs that, because a comparison of arms over a changed task list would report the change as
+  a model effect.
 - **`-fail-on-regression` writes the report before it exits non-zero.** A gate that fails must leave the
   evidence that explains it, or the next person re-runs the whole measurement to find out why.
 

@@ -259,6 +259,54 @@ func corpusDigest(dir string) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
+// moduleCorpusDigest fingerprints the module-task corpus: the task names and
+// their PROMPT files, so a model-axis report (roadmap F6) says which task set
+// it measured and editing or adding a task makes two reports incomparable.
+func moduleCorpusDigest(dir string) (string, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			names = append(names, entry.Name())
+		}
+	}
+	sort.Strings(names)
+	hash := sha256.New()
+	for _, name := range names {
+		fmt.Fprintf(hash, "task %s\n", name)
+		data, err := os.ReadFile(filepath.Join(dir, name, "PROMPT"))
+		if err != nil {
+			continue
+		}
+		hash.Write(data)
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+// corpusForRun is the fingerprint of whichever task set a run measured: the
+// repository tasks under -repo-tasks, the module tasks otherwise. A hidden-test
+// spike has no digest and returns "".
+func corpusForRun(repoTasks, tasksDir, hidden string) string {
+	switch {
+	case repoTasks != "":
+		digest, err := corpusDigest(repoTasks)
+		if err != nil {
+			return ""
+		}
+		return digest
+	case hidden == "":
+		digest, err := moduleCorpusDigest(tasksDir)
+		if err != nil {
+			return ""
+		}
+		return digest
+	}
+	return ""
+}
+
 // shortDigest is the first eight characters, for a message a person reads.
 func shortDigest(digest string) string {
 	if len(digest) > 8 {
