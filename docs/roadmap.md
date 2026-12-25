@@ -19,10 +19,10 @@ harness does not yet have (see *Provenance and method*).
 
 | State | Entries | Note |
 | :--- | ---: | :--- |
-| Delivered | 32 | the entry's **Picked up** line names the issue that landed it |
+| Delivered | 33 | the entry's **Picked up** line names the issue that landed it |
 | Refuted | 1 | E5 — the capability exists, recorded so it is not re-filed |
 | In progress | 1 | H4's S1–S3 are delivered; S4 is filed (#431) and not started |
-| Not started | 16 | verified gaps; F5, F6, F7, B7, B8, B9 and B10 name a filed issue, the other nine have none |
+| Not started | 15 | verified gaps; F6, F7, B7, B8, B9 and B10 name a filed issue, the other nine have none |
 | **Total** | **50** | counted by the command below the table |
 
 The count in the Total row is a number written into a document, so one command has to reproduce it — and
@@ -49,10 +49,9 @@ finished capability.
 
 **Next, by the reading order**: the first half of that order has been delivered — C4 (the hooks bundle),
 C5, C3, C6 and F1 all landed after it was written — so it is a record of the order, not a plan. What is
-left is the sixteen *Not started* entries plus H4's S4
-([#431](https://github.com/yusiwen/TinyCode/issues/431)), the one entry in progress: F5, F6 and F7 first
-— all three are consequences of F1's own numbers and none of them spends money to diagnose — then the
-larger D and E items, then G1/G2. B4 is **not** next: it was measured on 2026-10-28 and the injected map
+left is the fifteen *Not started* entries plus H4's S4
+([#431](https://github.com/yusiwen/TinyCode/issues/431)), the one entry in progress: F6 and F7 first
+— both are consequences of F1's own numbers — then the larger D and E items, then G1/G2. B4 is **not** next: it was measured on 2026-10-28 and the injected map
 lost, so it reopens only under the three conditions its entry names — the first of which, *a corpus that
 defeats the baseline*, is what F5 and the step-budget ablation are about. The B7–B10 entries filed on
 2026-12-23 are the exceptions to that order: B7 and B8 are hours-to-days certainties about the tools and
@@ -104,7 +103,7 @@ folded into it — not bets, and B10 is a day of estimator work; they were recor
 | F2 | No A/B comparison mechanism | Delivered — #345 |
 | F3 | Tool calls are not validated against their schema | Delivered — #200 |
 | F4 | The evaluation grades outcomes, never the process | Delivered — #360 |
-| F5 | An attempt's failure has no class, and the tool coverage is unrecorded | Not started — #366 |
+| F5 | An attempt's failure has no class, and the tool coverage is unrecorded | Delivered — #366 |
 | F6 | Every number is one model under one scaffold | Not started — #367 |
 | F7 | Robustness is not measured | Not started — #368 |
 | G1 | Delegation is two levels deep | Not started |
@@ -1236,7 +1235,17 @@ says how to record and refresh one — and a
 
 ### F5 — An attempt's failure has no class, and the tool coverage is unrecorded
 
-- **Filed**: [#366](https://github.com/yusiwen/TinyCode/issues/366) — 2026-11-19, not started. Found by
+- **Picked up**: [#366](https://github.com/yusiwen/TinyCode/issues/366) — every attempt now carries a
+  `failure_class` from the closed list (`solved`, `wrong_fix`, `error_stop`, `step_limit`, `timeout`,
+  `budget`, `protocol`, `refused`, `tampered`), classified by a fixed order of rules and printed per
+  configuration with the zeroes visible; `BASELINE.md` also prints the **What the corpus reaches**
+  matrix — 26 declared tools, calls per configuration, the zero-call tools named — and the knobs block
+  records the step budget of each configuration, with `compareBaselines` refusing a comparison across two
+  different ones. `-render` derives all three from the committed `baseline.json`. **Delivered
+  2026-12-25.** What the entry also registered — the 50/150/300-step ablation over the repository tasks —
+  is a paid run and was **not** run: the numbers the diagnosis rests on (26 declared, 10 reached, 16
+  never called, `build` 35 `final` + 1 `error`) were already in the committed baseline.
+- **Filed**: [#366](https://github.com/yusiwen/TinyCode/issues/366) — 2026-11-19. Found by
   auditing the 2026-11-17 measurement against the **harness** rather than the agent, so the diagnosis and
   the corpus it diagnoses are the same run.
 - **Gap**: the report counts how a run stopped (`final`, `error`, `budget`) but not *why it failed*, so a

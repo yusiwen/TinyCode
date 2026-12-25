@@ -2,7 +2,12 @@
   "generated_at": "2026-11-17T13:46:38Z",
   "knobs": {
     "limited_budget": 10000,
-    "timeout_seconds": 180
+    "timeout_seconds": 180,
+    "max_steps": {
+      "build": 50,
+      "limited": 50,
+      "plan": 20
+    }
   },
   "reps": 2,
   "runs": 108,
@@ -24,6 +29,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 5,
+          "min_steps": 5,
+          "max_steps": 5,
           "median_tokens": 23611,
           "stops": {
             "final": 2
@@ -45,6 +52,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 7,
+          "min_steps": 7,
+          "max_steps": 7,
           "median_tokens": 47675,
           "stops": {
             "final": 2
@@ -66,6 +75,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 7,
+          "min_steps": 5,
+          "max_steps": 7,
           "median_tokens": 33039,
           "stops": {
             "final": 2
@@ -87,6 +98,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 21,
+          "min_steps": 9,
+          "max_steps": 21,
           "median_tokens": 191642,
           "stops": {
             "final": 2
@@ -109,6 +122,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 5,
+          "min_steps": 5,
+          "max_steps": 5,
           "median_tokens": 23898,
           "stops": {
             "final": 2
@@ -130,6 +145,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 24,
+          "min_steps": 11,
+          "max_steps": 24,
           "median_tokens": 292605,
           "stops": {
             "final": 2
@@ -151,6 +168,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 13,
+          "min_steps": 5,
+          "max_steps": 13,
           "median_tokens": 111519,
           "stops": {
             "error": 1,
@@ -172,6 +191,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 27,
+          "min_steps": 12,
+          "max_steps": 27,
           "median_tokens": 326233,
           "stops": {
             "final": 2
@@ -195,6 +216,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 7,
+          "min_steps": 6,
+          "max_steps": 7,
           "median_tokens": 36819,
           "stops": {
             "final": 2
@@ -217,6 +240,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 5,
+          "min_steps": 5,
+          "max_steps": 5,
           "median_tokens": 23486,
           "stops": {
             "final": 2
@@ -237,6 +262,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 24,
+          "min_steps": 20,
+          "max_steps": 24,
           "median_tokens": 305832,
           "stops": {
             "final": 2
@@ -259,6 +286,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 5,
+          "min_steps": 5,
+          "max_steps": 5,
           "median_tokens": 24137,
           "stops": {
             "final": 2
@@ -280,6 +309,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 8,
+          "min_steps": 5,
+          "max_steps": 8,
           "median_tokens": 46017,
           "stops": {
             "final": 2
@@ -301,6 +332,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 7,
+          "min_steps": 6,
+          "max_steps": 7,
           "median_tokens": 41257,
           "stops": {
             "final": 2
@@ -321,6 +354,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 5,
+          "min_steps": 5,
+          "max_steps": 5,
           "median_tokens": 25556,
           "stops": {
             "final": 2
@@ -342,6 +377,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 11,
+          "min_steps": 5,
+          "max_steps": 11,
           "median_tokens": 67493,
           "stops": {
             "final": 2
@@ -362,6 +399,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 7,
+          "min_steps": 5,
+          "max_steps": 7,
           "median_tokens": 46490,
           "stops": {
             "final": 2
@@ -382,6 +421,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 6,
+          "min_steps": 5,
+          "max_steps": 6,
           "median_tokens": 29620,
           "stops": {
             "final": 2
@@ -428,6 +469,8 @@
       "runs": 36,
       "agreement": 0.9444444444444444,
       "median_steps": 6,
+      "min_steps": 5,
+      "max_steps": 27,
       "median_tokens": 33039,
       "tokens_per_solved": 150290,
       "stops": {
@@ -443,6 +486,17 @@
         "write_file": 29
       },
       "missing_records": 0,
+      "failure_classes": {
+        "budget": 0,
+        "error_stop": 1,
+        "protocol": 0,
+        "refused": 0,
+        "solved": 35,
+        "step_limit": 0,
+        "tampered": 0,
+        "timeout": 0,
+        "wrong_fix": 0
+      },
       "pass_at_k": [
         {
           "k": 1,
@@ -471,6 +525,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 3,
+          "min_steps": 3,
+          "max_steps": 3,
           "median_tokens": 13456,
           "stops": {
             "budget": 2
@@ -492,6 +548,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 3,
+          "min_steps": 3,
+          "max_steps": 3,
           "median_tokens": 14751,
           "stops": {
             "budget": 2
@@ -511,6 +569,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 3,
+          "min_steps": 3,
+          "max_steps": 3,
           "median_tokens": 13689,
           "stops": {
             "budget": 2
@@ -532,6 +592,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 3,
+          "min_steps": 3,
+          "max_steps": 3,
           "median_tokens": 14500,
           "stops": {
             "budget": 2
@@ -550,6 +612,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 3,
+          "min_steps": 3,
+          "max_steps": 3,
           "median_tokens": 13541,
           "stops": {
             "budget": 2
@@ -570,6 +634,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 3,
+          "min_steps": 3,
+          "max_steps": 3,
           "median_tokens": 14704,
           "stops": {
             "budget": 2
@@ -589,6 +655,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 3,
+          "min_steps": 3,
+          "max_steps": 3,
           "median_tokens": 14311,
           "stops": {
             "budget": 2
@@ -608,6 +676,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 3,
+          "min_steps": 3,
+          "max_steps": 3,
           "median_tokens": 14432,
           "stops": {
             "budget": 2
@@ -629,6 +699,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 3,
+          "min_steps": 3,
+          "max_steps": 3,
           "median_tokens": 13878,
           "stops": {
             "budget": 2
@@ -650,6 +722,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 3,
+          "min_steps": 3,
+          "max_steps": 3,
           "median_tokens": 13444,
           "stops": {
             "budget": 2
@@ -671,6 +745,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 3,
+          "min_steps": 3,
+          "max_steps": 3,
           "median_tokens": 14281,
           "stops": {
             "budget": 2
@@ -690,6 +766,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 3,
+          "min_steps": 3,
+          "max_steps": 3,
           "median_tokens": 13736,
           "stops": {
             "budget": 2
@@ -711,6 +789,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 3,
+          "min_steps": 3,
+          "max_steps": 3,
           "median_tokens": 14378,
           "stops": {
             "budget": 2
@@ -730,6 +810,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 3,
+          "min_steps": 3,
+          "max_steps": 3,
           "median_tokens": 14977,
           "stops": {
             "budget": 2
@@ -750,6 +832,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 3,
+          "min_steps": 3,
+          "max_steps": 3,
           "median_tokens": 13957,
           "stops": {
             "budget": 2
@@ -770,6 +854,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 3,
+          "min_steps": 3,
+          "max_steps": 3,
           "median_tokens": 14284,
           "stops": {
             "budget": 2
@@ -790,6 +876,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 3,
+          "min_steps": 3,
+          "max_steps": 3,
           "median_tokens": 14653,
           "stops": {
             "budget": 2
@@ -811,6 +899,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 3,
+          "min_steps": 3,
+          "max_steps": 3,
           "median_tokens": 13771,
           "stops": {
             "budget": 2
@@ -857,6 +947,8 @@
       "runs": 36,
       "agreement": 0.8888888888888888,
       "median_steps": 3,
+      "min_steps": 3,
+      "max_steps": 3,
       "median_tokens": 14019,
       "tokens_per_solved": 50547,
       "stops": {
@@ -870,6 +962,17 @@
         "write_file": 13
       },
       "missing_records": 0,
+      "failure_classes": {
+        "budget": 14,
+        "error_stop": 0,
+        "protocol": 0,
+        "refused": 0,
+        "solved": 22,
+        "step_limit": 0,
+        "tampered": 0,
+        "timeout": 0,
+        "wrong_fix": 0
+      },
       "pass_at_k": [
         {
           "k": 1,
@@ -897,6 +1000,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 4,
+          "min_steps": 3,
+          "max_steps": 4,
           "median_tokens": 11567,
           "stops": {
             "final": 2
@@ -916,6 +1021,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 7,
+          "min_steps": 6,
+          "max_steps": 7,
           "median_tokens": 28328,
           "stops": {
             "error": 1,
@@ -937,6 +1044,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 3,
+          "min_steps": 3,
+          "max_steps": 3,
           "median_tokens": 8194,
           "stops": {
             "final": 2
@@ -956,6 +1065,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 6,
+          "min_steps": 5,
+          "max_steps": 6,
           "median_tokens": 30274,
           "stops": {
             "error": 1,
@@ -978,6 +1089,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 5,
+          "min_steps": 3,
+          "max_steps": 5,
           "median_tokens": 14753,
           "stops": {
             "final": 2
@@ -998,6 +1111,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 8,
+          "min_steps": 5,
+          "max_steps": 8,
           "median_tokens": 37629,
           "stops": {
             "error": 1,
@@ -1021,6 +1136,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 7,
+          "min_steps": 4,
+          "max_steps": 7,
           "median_tokens": 40469,
           "stops": {
             "final": 2
@@ -1041,6 +1158,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 4,
+          "min_steps": 4,
+          "max_steps": 4,
           "median_tokens": 14309,
           "stops": {
             "final": 2
@@ -1061,6 +1180,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 5,
+          "min_steps": 2,
+          "max_steps": 5,
           "median_tokens": 15091,
           "stops": {
             "final": 2
@@ -1081,6 +1202,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 4,
+          "min_steps": 4,
+          "max_steps": 4,
           "median_tokens": 11855,
           "stops": {
             "final": 2
@@ -1101,6 +1224,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 5,
+          "min_steps": 4,
+          "max_steps": 5,
           "median_tokens": 18354,
           "stops": {
             "final": 2
@@ -1121,6 +1246,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 4,
+          "min_steps": 3,
+          "max_steps": 4,
           "median_tokens": 12158,
           "stops": {
             "final": 2
@@ -1140,6 +1267,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 6,
+          "min_steps": 4,
+          "max_steps": 6,
           "median_tokens": 29854,
           "stops": {
             "error": 1,
@@ -1161,6 +1290,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 6,
+          "min_steps": 5,
+          "max_steps": 6,
           "median_tokens": 26907,
           "stops": {
             "final": 2
@@ -1181,6 +1312,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 4,
+          "min_steps": 3,
+          "max_steps": 4,
           "median_tokens": 13167,
           "stops": {
             "final": 2
@@ -1201,6 +1334,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 4,
+          "min_steps": 3,
+          "max_steps": 4,
           "median_tokens": 13879,
           "stops": {
             "final": 2
@@ -1221,6 +1356,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 5,
+          "min_steps": 4,
+          "max_steps": 5,
           "median_tokens": 19673,
           "stops": {
             "final": 2
@@ -1241,6 +1378,8 @@
           "tampered": 0,
           "killed": 0,
           "median_steps": 4,
+          "min_steps": 2,
+          "max_steps": 4,
           "median_tokens": 13358,
           "stops": {
             "final": 2
@@ -1287,6 +1426,8 @@
       "runs": 36,
       "agreement": 1,
       "median_steps": 4,
+      "min_steps": 2,
+      "max_steps": 8,
       "median_tokens": 14309,
       "tokens_per_solved": 0,
       "stops": {
@@ -1301,6 +1442,17 @@
         "search_files": 134
       },
       "missing_records": 0,
+      "failure_classes": {
+        "budget": 0,
+        "error_stop": 4,
+        "protocol": 0,
+        "refused": 0,
+        "solved": 0,
+        "step_limit": 0,
+        "tampered": 0,
+        "timeout": 0,
+        "wrong_fix": 32
+      },
       "pass_at_k": [
         {
           "k": 1,
@@ -1618,6 +1770,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 5,
       "tokens": 23611,
       "tools": {
@@ -1655,6 +1808,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 5,
       "tokens": 23551,
       "tools": {
@@ -1690,6 +1844,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 7,
       "tokens": 47675,
       "tools": {
@@ -1726,6 +1881,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 7,
       "tokens": 43691,
       "tools": {
@@ -1762,6 +1918,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 7,
       "tokens": 33039,
       "tools": {
@@ -1797,6 +1954,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 5,
       "tokens": 23687,
       "tools": {
@@ -1834,6 +1992,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 21,
       "tokens": 191642,
       "tools": {
@@ -1872,6 +2031,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 9,
       "tokens": 63864,
       "tools": {
@@ -1908,6 +2068,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 5,
       "tokens": 23898,
       "tools": {
@@ -1945,6 +2106,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 5,
       "tokens": 23609,
       "tools": {
@@ -1980,6 +2142,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 24,
       "tokens": 292605,
       "tools": {
@@ -2016,6 +2179,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 11,
       "tokens": 90683,
       "tools": {
@@ -2052,6 +2216,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "error",
+      "failure_class": "error_stop",
       "steps": 5,
       "tokens": 22580,
       "tools": {
@@ -2086,6 +2251,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 13,
       "tokens": 111519,
       "tools": {
@@ -2122,6 +2288,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 12,
       "tokens": 75827,
       "tools": {
@@ -2159,6 +2326,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 27,
       "tokens": 326233,
       "tools": {
@@ -2197,6 +2365,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 6,
       "tokens": 31609,
       "tools": {
@@ -2233,6 +2402,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 7,
       "tokens": 36819,
       "tools": {
@@ -2270,6 +2440,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 5,
       "tokens": 23486,
       "tools": {
@@ -2305,6 +2476,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 5,
       "tokens": 23141,
       "tools": {
@@ -2341,6 +2513,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 24,
       "tokens": 305832,
       "tools": {
@@ -2377,6 +2550,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 20,
       "tokens": 247692,
       "tools": {
@@ -2414,6 +2588,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 5,
       "tokens": 24039,
       "tools": {
@@ -2451,6 +2626,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 5,
       "tokens": 24137,
       "tools": {
@@ -2487,6 +2663,7 @@
       "model": "deepseek-flash",
       "tier": 2,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 8,
       "tokens": 46017,
       "tools": {
@@ -2523,6 +2700,7 @@
       "model": "deepseek-flash",
       "tier": 2,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 5,
       "tokens": 25321,
       "tools": {
@@ -2559,6 +2737,7 @@
       "model": "deepseek-flash",
       "tier": 2,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 6,
       "tokens": 33791,
       "tools": {
@@ -2595,6 +2774,7 @@
       "model": "deepseek-flash",
       "tier": 2,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 7,
       "tokens": 41257,
       "tools": {
@@ -2631,6 +2811,7 @@
       "model": "deepseek-flash",
       "tier": 2,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 5,
       "tokens": 24568,
       "tools": {
@@ -2668,6 +2849,7 @@
       "model": "deepseek-flash",
       "tier": 2,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 5,
       "tokens": 25556,
       "tools": {
@@ -2703,6 +2885,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 5,
       "tokens": 27266,
       "tools": {
@@ -2738,6 +2921,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 11,
       "tokens": 67493,
       "tools": {
@@ -2773,6 +2957,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 5,
       "tokens": 28676,
       "tools": {
@@ -2809,6 +2994,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 7,
       "tokens": 46490,
       "tools": {
@@ -2845,6 +3031,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 5,
       "tokens": 24416,
       "tools": {
@@ -2880,6 +3067,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "solved",
       "steps": 6,
       "tokens": 29620,
       "tools": {
@@ -2916,6 +3104,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 13435,
       "tools": {
@@ -2951,6 +3140,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 13456,
       "tools": {
@@ -2988,6 +3178,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "budget",
+      "failure_class": "budget",
       "steps": 3,
       "tokens": 14751,
       "tools": {
@@ -3023,6 +3214,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "budget",
+      "failure_class": "budget",
       "steps": 3,
       "tokens": 14648,
       "tools": {
@@ -3057,6 +3249,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 13363,
       "tools": {
@@ -3093,6 +3286,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 13689,
       "tools": {
@@ -3129,6 +3323,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "budget",
+      "failure_class": "budget",
       "steps": 3,
       "tokens": 14500,
       "tools": {
@@ -3163,6 +3358,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "budget",
+      "failure_class": "budget",
       "steps": 3,
       "tokens": 14217,
       "tools": {
@@ -3197,6 +3393,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 13541,
       "tools": {
@@ -3233,6 +3430,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 13419,
       "tools": {
@@ -3268,6 +3466,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "budget",
+      "failure_class": "budget",
       "steps": 3,
       "tokens": 14704,
       "tools": {
@@ -3303,6 +3502,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "budget",
+      "failure_class": "budget",
       "steps": 3,
       "tokens": 14019,
       "tools": {
@@ -3338,6 +3538,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "budget",
+      "failure_class": "budget",
       "steps": 3,
       "tokens": 14311,
       "tools": {
@@ -3372,6 +3573,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "budget",
+      "failure_class": "budget",
       "steps": 3,
       "tokens": 14212,
       "tools": {
@@ -3407,6 +3609,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 14380,
       "tools": {
@@ -3443,6 +3646,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 14432,
       "tools": {
@@ -3480,6 +3684,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 13823,
       "tools": {
@@ -3517,6 +3722,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 13878,
       "tools": {
@@ -3553,6 +3759,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 13444,
       "tools": {
@@ -3589,6 +3796,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 13430,
       "tools": {
@@ -3626,6 +3834,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "budget",
+      "failure_class": "budget",
       "steps": 3,
       "tokens": 13745,
       "tools": {
@@ -3660,6 +3869,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "budget",
+      "failure_class": "budget",
       "steps": 3,
       "tokens": 14281,
       "tools": {
@@ -3695,6 +3905,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 13560,
       "tools": {
@@ -3731,6 +3942,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 13736,
       "tools": {
@@ -3767,6 +3979,7 @@
       "model": "deepseek-flash",
       "tier": 2,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 14094,
       "tools": {
@@ -3801,6 +4014,7 @@
       "model": "deepseek-flash",
       "tier": 2,
       "stop": "budget",
+      "failure_class": "budget",
       "steps": 3,
       "tokens": 14378,
       "tools": {
@@ -3836,6 +4050,7 @@
       "model": "deepseek-flash",
       "tier": 2,
       "stop": "budget",
+      "failure_class": "budget",
       "steps": 3,
       "tokens": 14263,
       "tools": {
@@ -3870,6 +4085,7 @@
       "model": "deepseek-flash",
       "tier": 2,
       "stop": "budget",
+      "failure_class": "budget",
       "steps": 3,
       "tokens": 14977,
       "tools": {
@@ -3906,6 +4122,7 @@
       "model": "deepseek-flash",
       "tier": 2,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 13957,
       "tools": {
@@ -3940,6 +4157,7 @@
       "model": "deepseek-flash",
       "tier": 2,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 13900,
       "tools": {
@@ -3976,6 +4194,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 14284,
       "tools": {
@@ -4012,6 +4231,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 13975,
       "tools": {
@@ -4047,6 +4267,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 14653,
       "tools": {
@@ -4083,6 +4304,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "budget",
+      "failure_class": "budget",
       "steps": 3,
       "tokens": 14538,
       "tools": {
@@ -4118,6 +4340,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 13771,
       "tools": {
@@ -4153,6 +4376,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "budget",
+      "failure_class": "solved",
       "steps": 3,
       "tokens": 13713,
       "tools": {
@@ -4189,6 +4413,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 4,
       "tokens": 11567,
       "tools": {
@@ -4224,6 +4449,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 3,
       "tokens": 7976,
       "tools": {
@@ -4259,6 +4485,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 7,
       "tokens": 28328,
       "tools": {
@@ -4295,6 +4522,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "error",
+      "failure_class": "error_stop",
       "steps": 6,
       "tokens": 24866,
       "tools": {
@@ -4331,6 +4559,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 3,
       "tokens": 8125,
       "tools": {
@@ -4365,6 +4594,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 3,
       "tokens": 8194,
       "tools": {
@@ -4400,6 +4630,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 5,
       "tokens": 19583,
       "tools": {
@@ -4437,6 +4668,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "error",
+      "failure_class": "error_stop",
       "steps": 6,
       "tokens": 30274,
       "tools": {
@@ -4472,6 +4704,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 5,
       "tokens": 14753,
       "tools": {
@@ -4508,6 +4741,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 3,
       "tokens": 8546,
       "tools": {
@@ -4543,6 +4777,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "error",
+      "failure_class": "error_stop",
       "steps": 8,
       "tokens": 37629,
       "tools": {
@@ -4579,6 +4814,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 5,
       "tokens": 31047,
       "tools": {
@@ -4617,6 +4853,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 4,
       "tokens": 16200,
       "tools": {
@@ -4653,6 +4890,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 7,
       "tokens": 40469,
       "tools": {
@@ -4689,6 +4927,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 4,
       "tokens": 12511,
       "tools": {
@@ -4725,6 +4964,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 4,
       "tokens": 14309,
       "tools": {
@@ -4761,6 +5001,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 2,
       "tokens": 6093,
       "tools": {
@@ -4796,6 +5037,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 5,
       "tokens": 15091,
       "tools": {
@@ -4832,6 +5074,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 4,
       "tokens": 11855,
       "tools": {
@@ -4868,6 +5111,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 4,
       "tokens": 11684,
       "tools": {
@@ -4904,6 +5148,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 5,
       "tokens": 18021,
       "tools": {
@@ -4940,6 +5185,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 4,
       "tokens": 18354,
       "tools": {
@@ -4975,6 +5221,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 3,
       "tokens": 9073,
       "tools": {
@@ -5009,6 +5256,7 @@
       "model": "deepseek-flash",
       "tier": 1,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 4,
       "tokens": 12158,
       "tools": {
@@ -5044,6 +5292,7 @@
       "model": "deepseek-flash",
       "tier": 2,
       "stop": "error",
+      "failure_class": "error_stop",
       "steps": 4,
       "tokens": 11641,
       "tools": {
@@ -5079,6 +5328,7 @@
       "model": "deepseek-flash",
       "tier": 2,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 6,
       "tokens": 29854,
       "tools": {
@@ -5115,6 +5365,7 @@
       "model": "deepseek-flash",
       "tier": 2,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 6,
       "tokens": 26907,
       "tools": {
@@ -5151,6 +5402,7 @@
       "model": "deepseek-flash",
       "tier": 2,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 5,
       "tokens": 20978,
       "tools": {
@@ -5187,6 +5439,7 @@
       "model": "deepseek-flash",
       "tier": 2,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 3,
       "tokens": 10288,
       "tools": {
@@ -5222,6 +5475,7 @@
       "model": "deepseek-flash",
       "tier": 2,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 4,
       "tokens": 13167,
       "tools": {
@@ -5258,6 +5512,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 3,
       "tokens": 9820,
       "tools": {
@@ -5294,6 +5549,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 4,
       "tokens": 13879,
       "tools": {
@@ -5330,6 +5586,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 4,
       "tokens": 14788,
       "tools": {
@@ -5366,6 +5623,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 5,
       "tokens": 19673,
       "tools": {
@@ -5402,6 +5660,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 2,
       "tokens": 5902,
       "tools": {
@@ -5437,6 +5696,7 @@
       "model": "deepseek-flash",
       "tier": 3,
       "stop": "final",
+      "failure_class": "wrong_fix",
       "steps": 4,
       "tokens": 13358,
       "tools": {

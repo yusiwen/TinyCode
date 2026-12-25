@@ -80,6 +80,21 @@ func compareBaselines(baseline, current baselineReport) regression {
 	if !budgetKnown {
 		reg.Note = "the baseline does not record -limited-budget, so the `limited` rows are counted as inconclusive; re-record the baseline to compare them"
 	}
+	// The step budget is the other knob that changes what was measured (roadmap
+	// F5): 50 steps and 300 steps are two experiments, so a difference where both
+	// sides recorded it refuses the comparison rather than reading one as the
+	// other.
+	if mismatch := stepBudgetMismatch(baseline.Knobs.MaxSteps, current.Knobs.MaxSteps); mismatch != "" {
+		reg.Comparable = false
+		reg.Note = mismatch
+		return reg
+	}
+	if len(baseline.Knobs.MaxSteps) == 0 && len(current.Knobs.MaxSteps) > 0 {
+		if reg.Note != "" {
+			reg.Note += "; "
+		}
+		reg.Note += "the baseline does not record the step budget, so a step-budget difference cannot be ruled out"
+	}
 	reg.ReasonMix = reasonMixDifferences(baseline, current)
 	skipConfig := samplingMismatches(baseline, current, &reg)
 
@@ -295,4 +310,32 @@ func loadBaseline(path string) (baselineReport, error) {
 		return report, fmt.Errorf("parse %s: %w", path, err)
 	}
 	return report, nil
+}
+
+// stepBudgetMismatch reports the first shared configuration whose recorded step
+// budget differs, or "" when none does. A missing map is not a difference: the
+// caller notes that the budget was unrecorded and compares what it has.
+func stepBudgetMismatch(old, now map[string]int) string {
+	if len(old) == 0 || len(now) == 0 {
+		return ""
+	}
+	names := make([]string, 0, len(old))
+	for name := range old {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		before, ok := old[name]
+		if !ok {
+			continue
+		}
+		after, ok := now[name]
+		if !ok {
+			continue
+		}
+		if before != after {
+			return fmt.Sprintf("the step budget changed since the baseline (`%s`: %d → %d steps), so the compared rows measure a different experiment", name, before, after)
+		}
+	}
+	return ""
 }

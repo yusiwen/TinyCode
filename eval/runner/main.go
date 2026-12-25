@@ -116,6 +116,11 @@ type runResult struct {
 	Model         string `json:"model,omitempty"`
 	Tier          int    `json:"tier,omitempty"`
 	Stop          string `json:"stop,omitempty"`
+	// FailureClass is roadmap F5's outcome classification: what the attempt's
+	// outcome was, distinct from how the run ended (Stop) and from whether the
+	// task was solved (Pass). Classified by failureClass when the attempt ends;
+	// an older record derives it on -render.
+	FailureClass string `json:"failure_class,omitempty"`
 	// Reason and Error are the run.end explanation of a non-final stop. Nil
 	// means the record did not carry them (a baseline written before the field
 	// existed); they are not an empty string.
@@ -279,7 +284,7 @@ func main() {
 			defer fail(fmt.Errorf("%d task(s) regressed against %s", len(comparison.Regressed), *baselinePath))
 		}
 	}
-	report.Knobs = knobs{LimitedBudget: *limitedBudget, TimeoutSeconds: int(timeout.Seconds())}
+	report.Knobs = knobs{LimitedBudget: *limitedBudget, TimeoutSeconds: int(timeout.Seconds()), MaxSteps: stepBudgets(configs)}
 	if err := writeBaseline(*out, report); err != nil {
 		fail(err)
 	}
@@ -445,6 +450,7 @@ func attempt(scratch, binary string, cfg configuration, tk task, rep int, timeou
 		// in the data with both facts, so the report can count them separately.
 		result.Pass = false
 	}
+	result.FailureClass = failureClass(result)
 	return result, nil
 }
 
@@ -748,6 +754,19 @@ func renderBaseline(dir string) error {
 			report.Configurations[i].PassAtK = passAtKFor(report.Results, report.Configurations[i].Name, report.Reps)
 		}
 	}
+	// failure_class is the same kind of derivation (roadmap F5): an attempt
+	// recorded before the field existed gets its class from the fields the record
+	// does carry, and the per-configuration counts are recomputed from it.
+	for i := range report.Results {
+		if report.Results[i].FailureClass == "" {
+			report.Results[i].FailureClass = failureClass(report.Results[i])
+		}
+	}
+	for i := range report.Configurations {
+		if report.Configurations[i].FailureClasses == nil || len(report.Results) > 0 {
+			report.Configurations[i].FailureClasses = failureClassCounts(report.Results, report.Configurations[i].Name)
+		}
+	}
 	rendered, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
 		return err
@@ -818,4 +837,25 @@ func writeAttemptHome(homeDir, recordDir string) error {
 		return os.WriteFile(filepath.Join(dir, ".env"), body, 0o600)
 	}
 	return nil
+}
+
+// stepBudgets is the step budget each configuration runs with: the variant's
+// explicit max_steps, or the built-in default for its mode when it sets none.
+// It goes into the knobs block (roadmap F5) so a later comparison can refuse
+// two baselines produced under different step budgets.
+func stepBudgets(configs []configuration) map[string]int {
+	budgets := make(map[string]int, len(configs))
+	defaults := agent.DefaultAgents()
+	for _, cfg := range configs {
+		budget := cfg.MaxSteps
+		if budget == 0 {
+			if a, ok := defaults[cfg.Mode]; ok {
+				budget = a.MaxSteps
+			}
+		}
+		if budget > 0 {
+			budgets[cfg.Name] = budget
+		}
+	}
+	return budgets
 }

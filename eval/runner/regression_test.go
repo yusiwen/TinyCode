@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/yusiwen/tinycode/agent"
 	"os"
 	"path/filepath"
 	"sort"
@@ -208,5 +209,66 @@ func TestAnUnrecordedBudgetExcludesOnlyTheLimitedRows(t *testing.T) {
 	}
 	if reg.Inconclusive != 1 {
 		t.Fatalf("inconclusive = %d, want the excluded limited row", reg.Inconclusive)
+	}
+}
+
+// TestCompareBaselinesRefusesADifferentStepBudget: 50 steps and 300 steps are two
+// experiments (roadmap F5), so a recorded difference refuses the comparison.
+func TestCompareBaselinesRefusesADifferentStepBudget(t *testing.T) {
+	baseline := reportOf("", outcomeCase{"build", "a", 2, 2})
+	baseline.Knobs.MaxSteps = map[string]int{"build": 50}
+	current := reportOf("", outcomeCase{"build", "a", 0, 2})
+	current.Knobs.MaxSteps = map[string]int{"build": 300}
+
+	reg := compareBaselines(baseline, current)
+	if reg.Comparable {
+		t.Fatal("compared two different step budgets")
+	}
+	if !strings.Contains(reg.Note, "step budget changed") || !strings.Contains(reg.Note, "build") {
+		t.Fatalf("note = %q", reg.Note)
+	}
+	if len(reg.Regressed) != 0 {
+		t.Fatalf("a step-budget difference was reported as regressions: %v", reg.Regressed)
+	}
+}
+
+// TestAnUnrecordedStepBudgetIsNotedAndCompared: a baseline written before F5
+// cannot say what budget it ran with. It still compares, with the uncertainty
+// named, rather than refusing every old baseline.
+func TestAnUnrecordedStepBudgetIsNotedAndCompared(t *testing.T) {
+	baseline := reportOf("", outcomeCase{"build", "a", 2, 2}) // no knobs: an older baseline
+	current := reportOf("", outcomeCase{"build", "a", 0, 2})
+	current.Knobs.MaxSteps = map[string]int{"build": 50}
+
+	reg := compareBaselines(baseline, current)
+	if !reg.Comparable {
+		t.Fatalf("refused a baseline only because the record predates the field: %s", reg.Note)
+	}
+	if !strings.Contains(reg.Note, "does not record the step budget") {
+		t.Fatalf("note = %q", reg.Note)
+	}
+	if len(reg.Regressed) != 1 || reg.Regressed[0] != "build/a" {
+		t.Fatalf("regressed = %v", reg.Regressed)
+	}
+}
+
+// TestStepBudgetsResolveDefaultsAndOverrides: the knobs block records what each
+// configuration actually ran with — the agent's built-in default or the variant's
+// explicit value.
+func TestStepBudgetsResolveDefaultsAndOverrides(t *testing.T) {
+	budgets := stepBudgets([]configuration{
+		{Name: "build", Mode: "build"},
+		{Name: "plan", Mode: "plan"},
+		{Name: "steps150", Mode: "build", MaxSteps: 150},
+	})
+	if budgets["steps150"] != 150 {
+		t.Errorf("explicit override = %d, want 150", budgets["steps150"])
+	}
+	wantBuild := agent.DefaultAgents()["build"].MaxSteps
+	if budgets["build"] != wantBuild {
+		t.Errorf("build default = %d, want the agent default %d", budgets["build"], wantBuild)
+	}
+	if budgets["plan"] != agent.DefaultAgents()["plan"].MaxSteps {
+		t.Errorf("plan default = %d", budgets["plan"])
 	}
 }
