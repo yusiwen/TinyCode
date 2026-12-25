@@ -508,7 +508,21 @@
           "tasks": 18,
           "pass": 1
         }
-      ]
+      ],
+      "pass_caret_k": [
+        {
+          "k": 1,
+          "tasks": 18,
+          "pass": 0.9722222222222222
+        },
+        {
+          "k": 2,
+          "tasks": 18,
+          "pass": 0.9444444444444444
+        }
+      ],
+      "model": "deepseek-flash",
+      "total_tokens": 2554940
     },
     {
       "name": "limited",
@@ -984,7 +998,21 @@
           "tasks": 18,
           "pass": 0.6666666666666666
         }
-      ]
+      ],
+      "pass_caret_k": [
+        {
+          "k": 1,
+          "tasks": 18,
+          "pass": 0.6111111111111112
+        },
+        {
+          "k": 2,
+          "tasks": 18,
+          "pass": 0.5555555555555556
+        }
+      ],
+      "model": "deepseek-flash",
+      "total_tokens": 505477
     },
     {
       "name": "plan",
@@ -1464,7 +1492,21 @@
           "tasks": 18,
           "pass": 0
         }
-      ]
+      ],
+      "pass_caret_k": [
+        {
+          "k": 1,
+          "tasks": 18,
+          "pass": 0
+        },
+        {
+          "k": 2,
+          "tasks": 18,
+          "pass": 0
+        }
+      ],
+      "model": "deepseek-flash",
+      "total_tokens": 606961
     }
   ],
   "verdict": {

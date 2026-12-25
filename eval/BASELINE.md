@@ -11,11 +11,11 @@ Models: deepseek-flash
 
 Sampling: sampling not recorded.
 
-| Configuration | Solved | Pass rate | Reps agreed | Steps (median, range) | Median tokens | Tokens per solved task | Killed | Stops | Empty calls |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `build` | 17/18 | 97% | 94% | 6 (5–27) | 33039 | 150290 | 0 | final 35, error 1 (reason not recorded 1) | empty not recorded |
-| `limited` | 10/18 | 61% | 89% | 3 (3–3) | 14019 | 50547 | 0 | budget 36 | empty not recorded |
-| `plan` | 0/18 | 0% | 100% | 4 (2–8) | 14309 | 0 | 0 | final 32, error 4 (reason not recorded 4) | empty not recorded |
+| Configuration | Solved | Pass rate | Reps agreed | Steps (median, range) | Median tokens | Tokens per solved task | Killed | Stops | Empty calls | Model |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `build` | 17/18 | 97% [92–100] | 94% | 6 (5–27) | 33039 | 150290 | 0 | final 35, error 1 (reason not recorded 1) | empty not recorded | deepseek-flash |
+| `limited` | 10/18 | 61% [42–83] | 89% | 3 (3–3) | 14019 | 50547 | 0 | budget 36 | empty not recorded | deepseek-flash |
+| `plan` | 0/18 | 0% [0–0] | 100% | 4 (2–8) | 14309 | 0 | 0 | final 32, error 4 (reason not recorded 4) | empty not recorded | deepseek-flash |
 
 ## Solved with a non-final stop
 
@@ -82,14 +82,35 @@ Each attempt's outcome class (roadmap F5). `stop` says how the run ended and the
 | `refused` | 0 | 0 | 0 |
 | `tampered` | 0 | 0 | 0 |
 
+## Solve versus cost
+
+A configuration is on the frontier when no other solves at least as many tasks for the same or fewer tokens. A point off the frontier is dominated by the one named beside it — the reading a reader had to do out of two tables before.
+
+| Configuration | Model | Solved | Total tokens | Tokens per solved task | Frontier |
+| --- | --- | --- | --- | --- | --- |
+| `build` | deepseek-flash | 17/18 | 2554940 | 150290 | **yes** |
+| `limited` | deepseek-flash | 10/18 | 505477 | 50547 | **yes** |
+| `plan` | deepseek-flash | 0/18 | 606961 | 0 | no — dominated by `limited` |
+
 ## pass@k
 
 The probability that at least one of k attempts solves a task, averaged over the tasks that have at least k attempts (the unbiased estimator, `1 - C(n-c,k)/C(n,k)`, where `n` is a task's attempts and `c` its passes). It is **not** a per-attempt success rate: with fewer than k attempts a task says nothing about that row and is left out. A killed attempt counts in `n` and not in `c`.
 
 | k | `build` | `limited` | `plan` |
 | --- | --- | --- | --- |
-| 1 | 97% | 61% | 0% |
-| 2 | 100% | 67% | 0% |
+| 1 | 97% [92–100] | 61% [42–83] | 0% [0–0] |
+| 2 | 100% [100–100] | 67% [44–89] | 0% [0–0] |
+
+### pass^k
+
+The probability that **every** one of k attempts solves a task (`C(c,k)/C(n,k)`, averaged over the tasks that have at least k attempts) — the reliability counterpart of pass@k. A k=1 cell equals pass@1; the drop at k=reps is what the repeats agree on.
+
+| k | `build` | `limited` | `plan` |
+| --- | --- | --- | --- |
+| 1 | 97% [92–100] | 61% [42–83] | 0% [0–0] |
+| 2 | 94% [83–100] | 56% [33–78] | 0% [0–0] |
+
+Drop from pass^1 to pass^2: `build` 97% → 94% (−3pp); `limited` 61% → 56% (−6pp); `plan` 0% → 0% (−0pp).
 
 ## The gradient
 
@@ -230,3 +251,4 @@ The process (roadmap F4)
 - **Tokens per solved task** is the whole configuration's token spend divided by its solved tasks, including what the failed attempts burned.
 - A run whose test files were edited counts as a failure and is marked `tampered`: a pass obtained by weakening the test is not a pass.
 - Metrics come from the run's trajectory (`agent.ListRuns`), not from this runner's own bookkeeping.
+- Bracketed numbers are 95% percentile intervals from a task-clustered bootstrap (1000 resamples of the 18 tasks with replacement, seed 20261119): the resampling unit is the task, because a task's repetitions are not independent draws. `Reps agreed` stays the per-task noise floor; an interval is the uncertainty of the estimate, not a significance test.

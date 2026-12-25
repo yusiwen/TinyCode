@@ -21,8 +21,8 @@ harness does not yet have (see *Provenance and method*).
 | :--- | ---: | :--- |
 | Delivered | 33 | the entry's **Picked up** line names the issue that landed it |
 | Refuted | 1 | E5 — the capability exists, recorded so it is not re-filed |
-| In progress | 1 | H4's S1–S3 are delivered; S4 is filed (#431) and not started |
-| Not started | 15 | verified gaps; F6, F7, B7, B8, B9 and B10 name a filed issue, the other nine have none |
+| In progress | 2 | H4's S1–S3 are delivered and S4 is filed (#431); F6's report side is landed, its paid model-axis run is not |
+| Not started | 14 | verified gaps; F7, B7, B8, B9 and B10 name a filed issue, the other nine have none |
 | **Total** | **50** | counted by the command below the table |
 
 The count in the Total row is a number written into a document, so one command has to reproduce it — and
@@ -49,9 +49,9 @@ finished capability.
 
 **Next, by the reading order**: the first half of that order has been delivered — C4 (the hooks bundle),
 C5, C3, C6 and F1 all landed after it was written — so it is a record of the order, not a plan. What is
-left is the fifteen *Not started* entries plus H4's S4
-([#431](https://github.com/yusiwen/TinyCode/issues/431)), the one entry in progress: F6 and F7 first
-— both are consequences of F1's own numbers — then the larger D and E items, then G1/G2. B4 is **not** next: it was measured on 2026-10-28 and the injected map
+left is the fourteen *Not started* entries plus the two in progress — H4's S4
+([#431](https://github.com/yusiwen/TinyCode/issues/431)) and F6's paid run: F7 first, a consequence of
+F1's own numbers, then the larger D and E items, then G1/G2. B4 is **not** next: it was measured on 2026-10-28 and the injected map
 lost, so it reopens only under the three conditions its entry names — the first of which, *a corpus that
 defeats the baseline*, is what F5 and the step-budget ablation are about. The B7–B10 entries filed on
 2026-12-23 are the exceptions to that order: B7 and B8 are hours-to-days certainties about the tools and
@@ -104,7 +104,7 @@ folded into it — not bets, and B10 is a day of estimator work; they were recor
 | F3 | Tool calls are not validated against their schema | Delivered — #200 |
 | F4 | The evaluation grades outcomes, never the process | Delivered — #360 |
 | F5 | An attempt's failure has no class, and the tool coverage is unrecorded | Delivered — #366 |
-| F6 | Every number is one model under one scaffold | Not started — #367 |
+| F6 | Every number is one model under one scaffold | In progress — #367 |
 | F7 | Robustness is not measured | Not started — #368 |
 | G1 | Delegation is two levels deep | Not started |
 | G2 | Sub-agent output is not streamed to the UI | Not started |
@@ -1277,6 +1277,13 @@ says how to record and refresh one — and a
 
 ### F6 — Every number is one model under one scaffold
 
+- **Picked up**: [#367](https://github.com/yusiwen/TinyCode/issues/367) — the report side landed
+  2026-12-25: a **Model** column per arm, **pass^k** beside pass@k with the pass^1 → pass^k drop,
+  **task-clustered bootstrap intervals** beside every rate, and a **Solve versus cost** frontier naming
+  the dominator — all derived by `-render` from the stored attempts. **Not yet run**: the three-arm
+  measurement over the 18-task corpus and the six-task expensive band at `reps=5` (a paid run, ~$2 for
+  the first part; the code side needs none). The entry's rule is stated in `docs/eval.md` §The model
+  axis before the run.
 - **Filed**: [#367](https://github.com/yusiwen/TinyCode/issues/367) — 2026-11-19, not started.
 - **Gap**: `eval/BASELINE.md` is `(TinyCode, deepseek-flash)` at `reps=2`, which answers *is this
   configuration good* and not *is this harness good*. Same-model different-scaffold gaps reach **15.6pp

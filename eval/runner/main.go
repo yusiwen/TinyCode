@@ -754,6 +754,19 @@ func renderBaseline(dir string) error {
 			report.Configurations[i].PassAtK = passAtKFor(report.Results, report.Configurations[i].Name, report.Reps)
 		}
 	}
+	// pass^k, the model and the token total (roadmap F6) are the same kind of
+	// derivation from the attempts: a baseline recorded before the fields existed
+	// gains them on -render, and the numbers they summarise are untouched.
+	for i := range report.Configurations {
+		cfg := &report.Configurations[i]
+		cfg.PassCaretK = passCaretKFor(report.Results, cfg.Name, report.Reps)
+		if cfg.Model == "" {
+			cfg.Model = modelsOf(report.Results, cfg.Name)
+		}
+		if cfg.TotalTokens == 0 {
+			cfg.TotalTokens = totalTokens(report.Results, cfg.Name)
+		}
+	}
 	// failure_class is the same kind of derivation (roadmap F5): an attempt
 	// recorded before the field existed gets its class from the fields the record
 	// does carry, and the per-configuration counts are recomputed from it.
