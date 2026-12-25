@@ -12,11 +12,13 @@ package compose
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/yusiwen/tinycode/agent"
 	"github.com/yusiwen/tinycode/config"
 	"github.com/yusiwen/tinycode/goal"
 	"github.com/yusiwen/tinycode/hook"
+	"github.com/yusiwen/tinycode/internal/fault"
 	"github.com/yusiwen/tinycode/internal/notify"
 	"github.com/yusiwen/tinycode/lsp"
 	"github.com/yusiwen/tinycode/skill"
@@ -308,6 +310,25 @@ func New(s Settings) (*Built, error) {
 		Name: sm.Name, Description: sm.Description,
 		Parameters: sm.Parameters, Execute: sm.Execute,
 	})
+
+	// Fault injection is the evaluation's (roadmap F7): off unless this process
+	// was started with TINYCODE_FAULT naming one of the faults. It is applied
+	// here, before the task tool snapshots the list, so a sub-agent's copy is the
+	// same world the parent sees; a tool the build does not register is refused
+	// rather than silently left as a clean arm.
+	if name := fault.FromEnv(); name != "" {
+		if !fault.Known(name) {
+			return nil, fmt.Errorf("compose: unknown %s=%q (known: %s)", fault.EnvName, name, strings.Join(fault.Names, ", "))
+		}
+		if !fault.HasTools(ag.Tools, name) {
+			return nil, fmt.Errorf("compose: fault %q names a tool this build does not register", name)
+		}
+		wrapped, err := fault.Install(ag.Tools, name)
+		if err != nil {
+			return nil, err
+		}
+		ag.Tools = wrapped
+	}
 
 	// Task tool — delegates to sub-agents (explore, general)
 	bgTaskMgr := tool.NewBackgroundTaskManager()

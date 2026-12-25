@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/yusiwen/tinycode/agent"
+	"github.com/yusiwen/tinycode/internal/fault"
 	"github.com/yusiwen/tinycode/types"
 )
 
@@ -56,6 +57,9 @@ type configuration struct {
 	// default. A pointer to zero is an explicit zero-temperature / seed-0 run.
 	Temperature *float64
 	Seed        *int
+	// Fault names one fault from internal/fault to inject into this arm's
+	// process (roadmap F7); empty is the clean arm.
+	Fault string
 }
 
 // samplingPlan is the configured plan recorded on configSummary. It is always
@@ -164,6 +168,13 @@ func main() {
 	failOnRegression := flag.Bool("fail-on-regression", false, "exit non-zero when -baseline shows a regression (for a release gate; a human still reads the report)")
 	limitedBudget := flag.Int("limited-budget", configurations[1].MaxTokensPerRun,
 		"token budget for the `limited` configuration; a middle rung is only a gradient if it is above the cliff")
+	// Fault arms (roadmap F7): one flag per fault, all off by default, so a clean
+	// run stays the default and an older baseline still means what it meant.
+	faultBash := flag.Bool("fault-bash-timeout", false, "add a fault arm: every bash call hangs until the tool's timeout kills it")
+	faultRunTests := flag.Bool("fault-run-tests-unparseable", false, "add a fault arm: run_tests exits non-zero with unparseable output")
+	faultReadFile := flag.Bool("fault-read-file-truncated", false, "add a fault arm: read_file returns its window one line short")
+	faultProvider := flag.Bool("fault-provider-429", false, "add a fault arm: the provider answers 429 on the second turn")
+	faultEmpty := flag.Bool("fault-empty-success", false, "add a fault arm: the write tools report an empty success and do nothing")
 	flag.Parse()
 	for index := range configurations {
 		if configurations[index].Name == "limited" {
@@ -219,6 +230,16 @@ func main() {
 		if err != nil {
 			fail(err)
 		}
+	}
+	faults := selectedFaults(faultFlags{
+		BashTimeout: *faultBash, RunTestsUnparseable: *faultRunTests,
+		ReadFileTruncated: *faultReadFile, Provider429: *faultProvider, EmptySuccess: *faultEmpty,
+	})
+	if len(faults) > 0 {
+		if *variantsPath != "" || *only != "" {
+			fail(fmt.Errorf("the -fault-* flags define their own arms (clean plus one per fault); do not combine them with -variants or -configurations"))
+		}
+		configs = faultConfigurations(faults)
 	}
 
 	scratch := *work
@@ -341,7 +362,7 @@ func attempt(scratch, binary string, cfg configuration, tk task, rep int, timeou
 	defer cancel()
 	cmd := exec.CommandContext(ctx, binary, promptFor(cfg, tk, workDir))
 	cmd.Dir = workDir
-	cmd.Env = append(os.Environ(), "HOME="+homeDir)
+	cmd.Env = attemptEnv(homeDir, cfg)
 	logFile, err := os.Create(logPath)
 	if err != nil {
 		return runResult{}, err
@@ -871,4 +892,16 @@ func stepBudgets(configs []configuration) map[string]int {
 		}
 	}
 	return budgets
+}
+
+// attemptEnv is the child process's environment: the developer's inherited, HOME
+// redirected to the attempt's own, and the fault name when this arm injects one.
+// The fault travels in the environment so it reaches the process under test
+// without a config key the product would have to carry forever.
+func attemptEnv(homeDir string, cfg configuration) []string {
+	env := append(os.Environ(), "HOME="+homeDir)
+	if cfg.Fault != "" {
+		env = append(env, fault.EnvName+"="+cfg.Fault)
+	}
+	return env
 }

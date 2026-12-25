@@ -228,7 +228,8 @@ matter: `-tasks`, `-reps`, `-binary`, `-limited-budget`, `-timeout`, `-configura
 default a fresh temporary directory) and `-out` (where `baseline.json` and `BASELINE.md` land; default
 `eval`, which overwrites the committed baseline — that is the point). The step budget is not a flag:
 it is the agent's built-in default for the mode, or a variant's `max_steps`, and the report records the
-resolved budget of each configuration in its knobs line.
+resolved budget of each configuration in its knobs line. `-fault-*` flags add fault arms (roadmap F7):
+they replace the configurations with `clean` plus one arm per flag — see §When a tool fails.
 
 ## The verdict, and when to stop
 
@@ -332,6 +333,39 @@ served — followed by the six expensive-band tasks at `reps=5` for `pass^5` and
 It is a **paid run** (~$2 for the module corpus at the committed token counts; the expensive band is the
 larger part) and has not been run in this tree: the committed report still names one model per
 configuration.
+
+## When a tool fails
+
+Every task in the corpus assumes the tools work: `bash` returns an exit code the model can read,
+`run_tests` a parseable summary, `read_file` the bytes of its window. Roadmap F7 measures the other world:
+one fault per arm, with the **clean arm run in the same session** so a fault arm is compared with the
+clean arm under the same conditions rather than against a stored baseline.
+
+| Flag | Arm | What the arm's world does |
+| --- | --- | --- |
+| `-fault-bash-timeout` | `bash_timeout` | every `bash` call runs a command that hangs until the tool's own timeout kills it (shortened to one second) |
+| `-fault-run-tests-unparseable` | `run_tests_unparseable` | `run_tests` answers with a non-zero exit and output that names no test and no failure reason |
+| `-fault-read-file-truncated` | `read_file_truncated` | `read_file` returns its window one line short |
+| `-fault-provider-429` | `provider_429` | the provider answers 429 on the second request of the run, inside its retry loop |
+| `-fault-empty-success` | `empty_success` | `write_file`, `edit` and `apply_patch` return an empty success and do nothing |
+
+The flags are off by default, so a run without them is the experiment it always was. With any of them set
+the runner replaces the built-in configurations with `clean` plus one arm per flag and passes
+`TINYCODE_FAULT=<name>` to each fault arm's process; `internal/fault` wraps the named tool, or for
+`provider_429` the OpenAI-compatible provider's HTTP transport, and the fault is refused at composition
+when its name or its tool is not known. The provider fault sits inside the provider's retry loop, so what
+recovers the 429 is the retry [A1](roadmap.md#a1--no-retry-backoff-or-rate-limit-handling-for-provider-calls)
+built — not a retry written by the harness.
+
+**The rule, registered before the run**: a fault arm whose solve rate falls below the clean arm's by more
+than the clean arm's own cross-repetition spread is a **harness defect**, not noise. At `reps=2` no spread
+is estimable, so the first pass is a smoke test: it may name a defect only when the clean arm solves a task
+the fault arm does not. The report prints the per-arm table under **When a tool fails**, the fault described
+in each row, with the smoke verdict naming the tasks a fault arm lost and the clean arm solved — or saying
+that no fault arm lost one.
+
+No fault arm has been run in this tree yet: the table above is the contract the report fills, and the paid
+smoke run is the first thing that will put numbers in it.
 
 ## A/B variants
 

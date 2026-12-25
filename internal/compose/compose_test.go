@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -272,4 +273,67 @@ func documentedToolRegistry(t *testing.T) map[string]bool {
 		t.Fatalf("found only %d registry rows; the scan is broken, not the code", len(names))
 	}
 	return names
+}
+
+// TestAFaultFromTheEnvironmentWrapsTheNamedTool is the F7 seam: with
+// TINYCODE_FAULT set the composition wraps the named tool, and without it the
+// tool is the product's own.
+func TestAFaultFromTheEnvironmentWrapsTheNamedTool(t *testing.T) {
+	homeAndDir := func(t *testing.T) {
+		t.Helper()
+		t.Setenv("HOME", t.TempDir())
+		t.Chdir(t.TempDir())
+	}
+	compose := func(t *testing.T) agent.Tool {
+		t.Helper()
+		cfg := config.DefaultConfig()
+		cfg.MaxConsecutiveEmpty = 3
+		providers := agent.NewProviderRegistry([]agent.ProviderRecord{
+			{Name: "mock", Provider: &agent.MockProvider{}},
+		})
+		built, err := New(Settings{Config: &cfg, Providers: providers})
+		if err != nil {
+			t.Fatalf("compose: %v", err)
+		}
+		for _, tool := range built.Agent.Tools {
+			if tool.Name == "run_tests" {
+				return tool
+			}
+		}
+		t.Fatal("the composition registered no run_tests")
+		return agent.Tool{}
+	}
+
+	homeAndDir(t)
+	t.Setenv("TINYCODE_FAULT", "run_tests_unparseable")
+	faulted := compose(t)
+	out, err := faulted.Execute(context.Background(), map[string]any{})
+	if err != nil {
+		t.Fatalf("faulted run_tests: %v", err)
+	}
+	if !strings.Contains(out, "could not be parsed") {
+		t.Fatalf("TINYCODE_FAULT did not wrap run_tests: %q", out)
+	}
+
+	homeAndDir(t)
+	t.Setenv("TINYCODE_FAULT", "")
+	clean := compose(t)
+	cleanOut, _ := clean.Execute(context.Background(), map[string]any{})
+	if strings.Contains(cleanOut, "could not be parsed") {
+		t.Fatalf("the clean composition carried the fault: %q", cleanOut)
+	}
+}
+
+// TestAnUnknownFaultRefusesToCompose: a typo must not run as a clean arm.
+func TestAnUnknownFaultRefusesToCompose(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Chdir(t.TempDir())
+	t.Setenv("TINYCODE_FAULT", "invented")
+	cfg := config.DefaultConfig()
+	providers := agent.NewProviderRegistry([]agent.ProviderRecord{
+		{Name: "mock", Provider: &agent.MockProvider{}},
+	})
+	if _, err := New(Settings{Config: &cfg, Providers: providers}); err == nil {
+		t.Fatal("compose accepted a fault outside the list")
+	}
 }
