@@ -422,6 +422,12 @@ func (p *OpenAIProvider) attempt(ctx context.Context, model string, body []byte,
 	// generation too. The request context above bounds both shapes, and the
 	// transport keeps its own phase limits (dial, TLS) from http.DefaultTransport.
 	client := &http.Client{}
+	// A fault injected at the evaluation's seam (roadmap F7) wraps the
+	// transport, inside this provider's retry loop, so the retry that recovers
+	// it is A1's own. Nil unless a fault arm installed it.
+	if transport := providerTransport(); transport != nil {
+		client.Transport = transport
+	}
 	httpResp, err := client.Do(httpReq)
 	start := time.Now()
 	if err != nil {

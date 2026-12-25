@@ -108,6 +108,8 @@ type configSummary struct {
 	// Model is the model(s) this arm ran on, as the record reported them. Empty
 	// on a baseline written before the field existed.
 	Model string `json:"model,omitempty"`
+	// Fault is the fault this arm injected (roadmap F7); empty for the clean arm.
+	Fault string `json:"fault,omitempty"`
 	// TotalTokens is the token spend of all non-killed attempts, the cost axis of
 	// the solve-versus-cost view (roadmap F6).
 	TotalTokens int `json:"total_tokens,omitempty"`
@@ -226,6 +228,7 @@ func summarise(results []runResult, configs []configuration) (baselineReport, er
 			Stops:           make(map[string]int),
 			Reasons:         make(map[string]map[string]int),
 			Tools:           make(map[string]int),
+			Fault:           cfg.Fault,
 		}
 		byTask := make(map[string][]runResult)
 		for _, result := range results {
@@ -612,6 +615,9 @@ func printMarkdown(w io.Writer, report baselineReport) {
 		fmt.Fprintf(w, "Models: %s\n\n", strings.Join(names, ", "))
 	}
 	printSampling(w, report.Configurations)
+	if names := faultArmNames(report.Configurations); len(names) > 0 {
+		fmt.Fprintf(w, "Faults injected (roadmap F7): %s; the clean arm ran in the same session.\n\n", strings.Join(names, ", "))
+	}
 
 	fmt.Fprintf(w, "| Configuration | Solved | Pass rate | Reps agreed | Steps (median, range) | Median tokens | Tokens per solved task | Killed | Stops | Empty calls | Model |\n")
 	fmt.Fprintf(w, "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
@@ -655,6 +661,7 @@ func printMarkdown(w io.Writer, report baselineReport) {
 		printAB(w, report.AB)
 	}
 	printFailureClasses(w, report)
+	printFaults(w, report)
 	printPareto(w, report)
 
 	// pass@k, which is the number a cost decision needs: a solved count says how

@@ -13,6 +13,30 @@ written to stand alone; the entries below it are the full record.
 
 ## Unreleased
 
+### Fault injection: a tool that fails, by name
+
+Roadmap F7 asked whether a run still solves the task when a tool does not do what it says. Nothing in the
+harness could ask that before: every task assumes `bash` returns an exit code, `run_tests` a readable
+summary and `read_file` the bytes of its window.
+
+`internal/fault` now names five faults — `bash_timeout`, `run_tests_unparseable`, `read_file_truncated`,
+`provider_429`, `empty_success` — and injects one per arm. The process under test is started with
+`TINYCODE_FAULT=<name>`; the composition wraps the named tool (`bash`, `run_tests`, `read_file`, or the
+write tools for the empty success) or, for `provider_429`, the OpenAI-compatible provider's HTTP transport
+*inside its retry loop*, so the 429 is recovered by the retry [A1] built rather than by the harness. An
+unknown name or an unregistered tool refuses to compose instead of running as a clean arm.
+
+The runner grows one `-fault-*` flag per fault; any of them replaces the built-in configurations with the
+**clean arm and one arm per fault, in one session**, passes the fault to that arm's process, names the
+faults in the report header, and prints a **When a tool fails** section: one row per arm with the fault
+described and the change in solved tasks against the clean arm, then the smoke verdict — the registered
+rule is that a fault arm below the clean arm by more than the clean arm's own spread is a harness defect,
+and at `reps=2` no spread is estimable, so the first pass names only tasks the clean arm solved and the
+fault arm did not. `docs/eval.md` gains the same section.
+
+The flags default off. The smoke run itself is a **paid run** and has not been made: the F7 row is In
+progress.
+
 ### The report can show the model axis: pass^k, intervals, a cost frontier
 
 Roadmap F6's report side. Every number in the committed report is `(TinyCode, deepseek-flash)` at
