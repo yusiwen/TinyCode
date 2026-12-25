@@ -13,6 +13,32 @@ written to stand alone; the entries below it are the full record.
 
 ## Unreleased
 
+### The report can show the model axis: pass^k, intervals, a cost frontier
+
+Roadmap F6's report side. Every number in the committed report is `(TinyCode, deepseek-flash)` at
+`reps=2`, which answers whether the configuration is good rather than whether the harness is; the report
+now carries what the axis needs before the paid run:
+
+- **pass^k** beside pass@k: the probability that *every* one of k attempts solves a task
+  (`C(c,k)/C(n,k)`), with the **drop from pass^1 to pass^k** printed under the table (the committed
+  baseline: `build` 97% → 94%).
+- **95% task-clustered bootstrap intervals** beside every rate (per-attempt pass rate, pass@k, pass^k):
+  resample the tasks with replacement, keep each task's attempts, recompute, read the percentiles (1000
+  resamples, fixed seed, so a `-render` prints the same interval). The task is the unit because a task's
+  repetitions are not independent draws; `Reps agreed` stays the noise floor.
+- **a Model column** per configuration (from the record), so a `-variants` matrix with a model per arm
+  states them; **Total tokens** per configuration; and a **Solve versus cost** frontier that marks each
+  configuration and names the one that dominates a point off it — the reading a person had to do out of
+  two tables.
+- `-render` derives all of it for a baseline written before the fields existed (the committed one was
+  re-rendered: `plan` is dominated by `limited` at 606 961 tokens for 0 solved).
+
+`docs/eval.md` gains **The model axis** — with the rule registered before the run (if swapping the model
+moves `build` below half the task set, no earlier number is a capability of TinyCode rather than of the
+model it ran on) — and §The baseline now states that its rates are about one model under one scaffold.
+The three-arm measurement and the expensive band at `reps=5` are a **paid run** and have not been run:
+the F6 row stays in progress.
+
 ### An attempt's failure has a class, and the corpus names the tools it never reached
 
 Roadmap F5: `stops` counted how an attempt ended and the grade said whether the work was done, so a

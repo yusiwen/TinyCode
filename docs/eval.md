@@ -246,7 +246,9 @@ this spike: what gets built next is a harder task set, not a framework.
 
 ## The baseline, and what it says
 
-`eval/BASELINE.md` is the committed report; `eval/baseline.json` is the same data per attempt. The third
+`eval/BASELINE.md` is the committed report; `eval/baseline.json` is the same data per attempt. Every rate
+in this section is `(TinyCode, deepseek-flash)` — one model under one scaffold — and is quoted as that
+rather than as a capability of the harness; §The model axis says why, and what would change it. The third
 measurement of 2026-10-18 (108 runs, 4 413 153 tokens, about $0.86 on `deepseek-flash`):
 
 | Configuration | Solved | Pass rate | Reps agreed | Median steps | Median tokens | Tokens per solved task |
@@ -307,6 +309,29 @@ What the increment *did* show is where the difficulty went, and it is not where 
 **So the next thing to change is the domain, not the difficulty knob**: a real repository, a multi-hour
 refactor, a task whose failure mode is not "one package, one test suite". That is written in
 `docs/roadmap.md` and in issue #256's condition, before this data existed.
+
+## The model axis
+
+Every number above is `(TinyCode, deepseek-flash)` at `reps=2`. That answers *is this configuration good*,
+not *is this harness good*: the same model under different scaffolds differs by a median of 15.6pp in the
+literature the roadmap cites (48pp max), model rankings reverse across scaffolds, and a fixed
+model–scaffold pairing's reliability (0.94–0.99) sits far above the model's own (0.15–0.84). A rate on
+this page is therefore a rate about that pairing — the rule registered with roadmap F6 is that **if
+swapping the model moves `build` below half the task set, no earlier number may be reported as a
+capability of TinyCode rather than of the model it ran on.**
+
+**What the report carries.** The **Model** column states the model each arm ran on (read from the record,
+so a `-variants` matrix with a model per arm shows them side by side); **pass^k** sits beside pass@k with
+the `pass@1 → pass^k` drop printed under the table; every rate carries a **95% task-clustered bootstrap
+interval**; and **Solve versus cost** marks the frontier and names the configuration that dominates a
+point off it, so "same solves at twice the tokens" is a row rather than a reading derived from two tables.
+
+**The measurement, and its rule.** Three arms over the 18-task module corpus at `reps=2` — for example
+`flash` (`deepseek/deepseek-flash`), `pro` (`deepseek/deepseek-v4-pro`) and a local model where one is
+served — followed by the six expensive-band tasks at `reps=5` for `pass^5` and the `pass@1 → pass^5` drop.
+It is a **paid run** (~$2 for the module corpus at the committed token counts; the expensive band is the
+larger part) and has not been run in this tree: the committed report still names one model per
+configuration.
 
 ## A/B variants
 
@@ -432,6 +457,17 @@ where `n` is a task's attempt count and `c` its passes. Three properties decide 
 With the committed two repetitions only `k ≤ 2` is meaningful, and `k=2` is the "at least one passed" reading.
 The `-render` path derives the row from the recorded attempts, so a `baseline.json` written before it existed
 gains it without re-running anything — which is how the committed baseline got its section.
+
+**pass^k** is the other half of the question: `C(c,k) / C(n,k)`, the probability that **every** one of k
+attempts solved the task, averaged over the same tasks. `k=1` equals pass@1; the report prints it beside
+pass@k with the **drop from pass^1 to pass^k** underneath (`build` 97% → 94% at the committed `reps=2`).
+pass@k says the task is reachable within k tries; pass^k says an attempt does not fail.
+
+**The interval.** Every rate — the pass rate column, pass@k, pass^k — carries a 95% percentile interval
+from a **task-clustered bootstrap**: resample the tasks with replacement (1000 resamples, fixed seed), keep
+each drawn task's attempts, recompute the rate, read the 2.5 and 97.5 percentiles. The task is the
+resampling unit because a task's repetitions are not independent draws. `Reps agreed` stays the per-task
+noise floor; an interval is the uncertainty of the estimate, not a significance test.
 
 ## The gradient
 

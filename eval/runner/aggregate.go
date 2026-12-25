@@ -102,6 +102,15 @@ type configSummary struct {
 	// empty when nothing was recorded, and a k with no task having that many
 	// attempts is absent rather than zero.
 	PassAtK []passKCell `json:"pass_at_k,omitempty"`
+	// PassCaretK is pass^k — every one of k attempts solved — the reliability
+	// counterpart of pass@k (roadmap F6).
+	PassCaretK []passKCell `json:"pass_caret_k,omitempty"`
+	// Model is the model(s) this arm ran on, as the record reported them. Empty
+	// on a baseline written before the field existed.
+	Model string `json:"model,omitempty"`
+	// TotalTokens is the token spend of all non-killed attempts, the cost axis of
+	// the solve-versus-cost view (roadmap F6).
+	TotalTokens int `json:"total_tokens,omitempty"`
 }
 
 // verdict is the question the spike exists to answer, answered.
@@ -280,8 +289,11 @@ func summarise(results []runResult, configs []configuration) (baselineReport, er
 			}
 		}
 		summary.FailureClasses = failureClassCounts(results, cfg.Name)
+		summary.Model = modelsOf(results, cfg.Name)
+		summary.TotalTokens = totalTokens(results, cfg.Name)
 		summary.Tiers = summariseTiers(summary.Tasks)
 		summary.PassAtK = passAtK(byTask, report.Reps)
+		summary.PassCaretK = passCaretK(byTask, report.Reps)
 		summary.TaskCount = len(taskNames)
 		summary.MedianSteps = medianInt(steps)
 		if lo, hi, ok := stepRange(steps); ok {
@@ -601,8 +613,8 @@ func printMarkdown(w io.Writer, report baselineReport) {
 	}
 	printSampling(w, report.Configurations)
 
-	fmt.Fprintf(w, "| Configuration | Solved | Pass rate | Reps agreed | Steps (median, range) | Median tokens | Tokens per solved task | Killed | Stops | Empty calls |\n")
-	fmt.Fprintf(w, "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
+	fmt.Fprintf(w, "| Configuration | Solved | Pass rate | Reps agreed | Steps (median, range) | Median tokens | Tokens per solved task | Killed | Stops | Empty calls | Model |\n")
+	fmt.Fprintf(w, "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n")
 	killedTotal := 0
 	for _, cfg := range report.Configurations {
 		rate := 0.0
@@ -610,11 +622,15 @@ func printMarkdown(w io.Writer, report baselineReport) {
 			rate = float64(cfg.Passes) / float64(cfg.Runs)
 		}
 		killedTotal += cfg.Killed
-		fmt.Fprintf(w, "| `%s` | %d/%d | %.0f%% | %.0f%% | %s | %d | %d | %d | %s | %s |\n",
-			cfg.Name, cfg.Solved, cfg.TaskCount, rate*100, cfg.Agreement*100,
+		model := cfg.Model
+		if model == "" {
+			model = "—"
+		}
+		fmt.Fprintf(w, "| `%s` | %d/%d | %s | %.0f%% | %s | %d | %d | %d | %s | %s | %s |\n",
+			cfg.Name, cfg.Solved, cfg.TaskCount, printRate(rate, cfg.Tasks, passRateMetric), cfg.Agreement*100,
 			stepsText(cfg.MedianSteps, cfg.MinSteps, cfg.MaxSteps, report.Reps),
 			cfg.MedianTokens, cfg.TokensPerSolved, cfg.Killed, stopsText(cfg.Stops, cfg.Reasons),
-			emptyCallsText(cfg.EmptyCalls))
+			emptyCallsText(cfg.EmptyCalls), model)
 	}
 	if killedTotal > 0 {
 		// The numbers the kill invalidates have to say so, or a reader takes a
@@ -639,6 +655,7 @@ func printMarkdown(w io.Writer, report baselineReport) {
 		printAB(w, report.AB)
 	}
 	printFailureClasses(w, report)
+	printPareto(w, report)
 
 	// pass@k, which is the number a cost decision needs: a solved count says how
 	// many tasks fell, this says how likely one attempt is to fall (issue #339).
@@ -651,12 +668,36 @@ func printMarkdown(w io.Writer, report baselineReport) {
 			fmt.Fprintf(w, "| %d |", k)
 			for _, cfg := range report.Configurations {
 				if value, ok := passAtKOf(cfg, k); ok {
-					fmt.Fprintf(w, " %.0f%% |", value*100)
+					fmt.Fprintf(w, " %s |", printRate(value, cfg.Tasks, passAtKMetric(k)))
 				} else {
 					fmt.Fprintf(w, " — |")
 				}
 			}
 			fmt.Fprintln(w)
+		}
+	}
+
+	// pass^k is the other half of the question: pass@k asks whether any attempt
+	// solved, pass^k whether every one did (roadmap F6). The gap is reliability,
+	// which "reps agreed" only reports per task.
+	if len(report.Configurations) > 0 && anyPassCaretK(report.Configurations) {
+		fmt.Fprintf(w, "\n### pass^k\n\n")
+		fmt.Fprintf(w, "The probability that **every** one of k attempts solves a task (`C(c,k)/C(n,k)`, averaged over the tasks that have at least k attempts) — the reliability counterpart of pass@k. A k=1 cell equals pass@1; the drop at k=reps is what the repeats agree on.\n\n")
+		fmt.Fprintf(w, "| k | %s |\n| --- |", strings.Join(columnNames(report.Configurations), " | "))
+		fmt.Fprintf(w, "%s\n", strings.Repeat(" --- |", len(report.Configurations)))
+		for k := 1; k <= report.Reps; k++ {
+			fmt.Fprintf(w, "| %d |", k)
+			for _, cfg := range report.Configurations {
+				if value, ok := passCaretKOf(cfg, k); ok {
+					fmt.Fprintf(w, " %s |", printRate(value, cfg.Tasks, passCaretKMetric(k)))
+				} else {
+					fmt.Fprintf(w, " — |")
+				}
+			}
+			fmt.Fprintln(w)
+		}
+		if drops := passCaretKDrops(report.Configurations, report.Reps); len(drops) > 0 {
+			fmt.Fprintf(w, "\nDrop from pass^1 to pass^%d: %s.\n", report.Reps, strings.Join(drops, "; "))
 		}
 	}
 
@@ -760,6 +801,8 @@ func printMarkdown(w io.Writer, report baselineReport) {
 	fmt.Fprintf(w, "- **Tokens per solved task** is the whole configuration's token spend divided by its solved tasks, including what the failed attempts burned.\n")
 	fmt.Fprintf(w, "- A run whose test files were edited counts as a failure and is marked `tampered`: a pass obtained by weakening the test is not a pass.\n")
 	fmt.Fprintf(w, "- Metrics come from the run's trajectory (`agent.ListRuns`), not from this runner's own bookkeeping.\n")
+	fmt.Fprintf(w, "- Bracketed numbers are 95%% percentile intervals from a task-clustered bootstrap (%d resamples of the %d tasks with replacement, seed %d): the resampling unit is the task, because a task's repetitions are not independent draws. `Reps agreed` stays the per-task noise floor; an interval is the uncertainty of the estimate, not a significance test.\n",
+		bootstrapResamples, firstConfiguration(report.Configurations).TaskCount, bootstrapSeed)
 }
 
 // stopsText renders the stop vocabulary in a fixed order, so a report diff is

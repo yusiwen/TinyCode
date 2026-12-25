@@ -609,7 +609,7 @@ func TestRenderAddsPassAtKToAnOlderBaseline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(markdown), "## pass@k") || !strings.Contains(string(markdown), "| 2 | 100% |") {
-		t.Fatalf("the section is missing:\n%s", markdown)
+	if !strings.Contains(string(markdown), "## pass@k") || !strings.Contains(string(markdown), "| 2 | 100% [") {
+		t.Fatalf("the section is missing (a rate now carries its interval):\n%s", markdown)
 	}
 }
