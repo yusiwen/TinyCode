@@ -13,7 +13,28 @@ written to stand alone; the entries below it are the full record.
 
 ## Unreleased
 
-## Unreleased
+### An attempt's failure has a class, and the corpus names the tools it never reached
+
+Roadmap F5: `stops` counted how an attempt ended and the grade said whether the work was done, so a
+wrong fix and a harness error sat in the same cell, and nothing said which of the 26 declared tools the
+corpus had actually called.
+
+Every attempt now carries a `failure_class` from a closed list (`solved`, `wrong_fix`, `error_stop`,
+`step_limit`, `timeout`, `budget`, `protocol`, `refused`, `tampered`), classified by a fixed order of
+rules — `tampered` before a pass, `solved` before a non-final stop, the stop's own reason left as the
+finer cause. `BASELINE.md` prints the counts per configuration with the zeroes visible, and `-render`
+derives the class for a baseline recorded before the field existed (the committed 2026-11-17 one:
+`build` 35 solved + 1 `error_stop`, `limited` 22 solved + 14 `budget`, `plan` 32 `wrong_fix` + 4
+`error_stop`).
+
+The report also prints **What the corpus reaches** — 26 declared tools, calls per configuration, the
+zero-call tools named instead of omitted (10 reached, 16 never called at the committed baseline) — and
+the knobs block records the step budget of each configuration (`build` 50, `limited` 50, `plan` 20
+there), with `compareBaselines` refusing a comparison across two different step budgets. `docs/eval.md`
+gained the Failure classes section and stopped keeping its own copy of the coverage table.
+
+The step-budget ablation the entry registered (50/150/300 steps over the repository tasks) is a paid run
+and was not run: the facts the classification rests on were already in the baseline.
 
 ### A release's version has to agree with every document that states it
 

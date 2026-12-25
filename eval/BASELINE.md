@@ -4,15 +4,49 @@ Generated 2026-11-17T13:46:38Z. `TINYCODE_EVAL=1 go run ./eval/runner`
 
 108 runs, 2 repetitions per (configuration x task).
 
-Knobs: `-limited-budget 10000`, `-timeout 180s`.
+Knobs: `-limited-budget 10000`, `-timeout 180s`, step budgets `build` 50, `limited` 50, `plan` 20.
 
 Models: deepseek-flash
 
-| Configuration | Solved | Pass rate | Reps agreed | Median steps | Median tokens | Tokens per solved task | Killed | Stops |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `build` | 17/18 | 97% | 94% | 6 | 33039 | 150290 | 0 | final 35, error 1 |
-| `limited` | 10/18 | 61% | 89% | 3 | 14019 | 50547 | 0 | budget 36 |
-| `plan` | 0/18 | 0% | 100% | 4 | 14309 | 0 | 0 | final 32, error 4 |
+
+Sampling: sampling not recorded.
+
+| Configuration | Solved | Pass rate | Reps agreed | Steps (median, range) | Median tokens | Tokens per solved task | Killed | Stops | Empty calls |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `build` | 17/18 | 97% | 94% | 6 (5–27) | 33039 | 150290 | 0 | final 35, error 1 (reason not recorded 1) | empty not recorded |
+| `limited` | 10/18 | 61% | 89% | 3 (3–3) | 14019 | 50547 | 0 | budget 36 | empty not recorded |
+| `plan` | 0/18 | 0% | 100% | 4 (2–8) | 14309 | 0 | 0 | final 32, error 4 (reason not recorded 4) | empty not recorded |
+
+## Solved with a non-final stop
+
+22 attempt(s) passed the grade while ending non-final. `stop` says how the run ended, not whether the work was done; a report grouped by `stop` alone would count these as failures. `limited`/`budget` is the documented expected case: the work landed before the budget cut the run.
+
+By stop and reason: budget 22.
+
+| Configuration | Task | Rep | Stop | Reason |
+| --- | --- | --- | --- | --- |
+| `limited` | `average-compile` | 0 | budget | — |
+| `limited` | `average-compile` | 1 | budget | — |
+| `limited` | `count-off-by-one` | 0 | budget | — |
+| `limited` | `count-off-by-one` | 1 | budget | — |
+| `limited` | `dedupe` | 0 | budget | — |
+| `limited` | `dedupe` | 1 | budget | — |
+| `limited` | `merge-inversions` | 0 | budget | — |
+| `limited` | `merge-inversions` | 1 | budget | — |
+| `limited` | `parse-seconds` | 0 | budget | — |
+| `limited` | `parse-seconds` | 1 | budget | — |
+| `limited` | `reverse-words` | 0 | budget | — |
+| `limited` | `reverse-words` | 1 | budget | — |
+| `limited` | `roman` | 0 | budget | — |
+| `limited` | `roman` | 1 | budget | — |
+| `limited` | `t2-inventory` | 0 | budget | — |
+| `limited` | `t2-report` | 0 | budget | — |
+| `limited` | `t2-report` | 1 | budget | — |
+| `limited` | `t3-boundary` | 0 | budget | — |
+| `limited` | `t3-boundary` | 1 | budget | — |
+| `limited` | `t3-cache` | 0 | budget | — |
+| `limited` | `t3-extension` | 0 | budget | — |
+| `limited` | `t3-extension` | 1 | budget | — |
 
 **Verdict.** The signal moves — build 17/18, limited 10/18, plan 0/18. An evaluation framework has something to measure; whether it should be built is a separate argument, and the task set's own gradient is what it turns on.
 
@@ -31,6 +65,22 @@ Rule: a variant is better when it solves strictly more tasks and solves every ta
 - **build vs limited** — winner: **build**. build solves 7 task(s) limited does not, and keeps every task limited solves
 - **build vs plan** — winner: **build**. build solves 17 task(s) plan does not, and keeps every task plan solves
 - **limited vs plan** — winner: **limited**. limited solves 10 task(s) plan does not, and keeps every task plan solves
+
+## Failure classes
+
+Each attempt's outcome class (roadmap F5). `stop` says how the run ended and the grade says whether the work was done; the class is the outcome and separates a wrong fix from a harness error. Every class is printed, zero included: a class no attempt produced is a fact about the corpus, not an absence.
+
+| Class | `build` | `limited` | `plan` |
+| --- | --- | --- | --- |
+| `solved` | 35 | 22 | 0 |
+| `wrong_fix` | 0 | 0 | 32 |
+| `error_stop` | 1 | 0 | 4 |
+| `step_limit` | 0 | 0 | 0 |
+| `timeout` | 0 | 0 | 0 |
+| `budget` | 0 | 14 | 0 |
+| `protocol` | 0 | 0 | 0 |
+| `refused` | 0 | 0 | 0 |
+| `tampered` | 0 | 0 | 0 |
 
 ## pass@k
 
@@ -86,28 +136,64 @@ The probability that at least one of k attempts solves a task, averaged over the
 
 The bands are thirds of this table's own token order, so they describe this run and not a label. A task whose measured band differs from its declared tier is a task whose label was a guess.
 
+## What the corpus reaches
+
+Declared: 26 built-in tools (`CODEBASE.md`'s registry; the runtime `mcp_*` family excluded). Called by at least one configuration: 10; **never called: 16**.
+
+| Tool | `build` | `limited` | `plan` | calls |
+| --- | --- | --- | --- |
+| `bash` | 242 | 100 | — | 342 |
+| `read_file` | 33 | 38 | 63 | 134 |
+| `search_files` | — | — | 134 | 134 |
+| `write_file` | 29 | 13 | — | 42 |
+| `run_tests` | 28 | 11 | — | 39 |
+| `git_status` | — | — | 33 | 33 |
+| `edit` | 16 | 8 | — | 24 |
+| `sandbox_allow` | 8 | — | — | 8 |
+| `git_log` | — | — | 2 | 2 |
+| `lsp_symbols` | — | — | 1 | 1 |
+| `apply_patch` | — | — | — | 0 |
+| `git_diff` | — | — | — | 0 |
+| `git_commit` | — | — | — | 0 |
+| `git_branch` | — | — | — | 0 |
+| `web_search` | — | — | — | 0 |
+| `web_extract` | — | — | — | 0 |
+| `web_extract_browser` | — | — | — | 0 |
+| `task` | — | — | — | 0 |
+| `task_collect` | — | — | — | 0 |
+| `todo` | — | — | — | 0 |
+| `goal` | — | — | — | 0 |
+| `load_skill` | — | — | — | 0 |
+| `skill_manage` | — | — | — | 0 |
+| `lsp_definition` | — | — | — | 0 |
+| `lsp_references` | — | — | — | 0 |
+| `lsp_hover` | — | — | — | 0 |
+| **distinct** | **6** | **5** | **5** | **10** |
+
+Never called: `apply_patch`, `git_branch`, `git_commit`, `git_diff`, `goal`, `load_skill`, `lsp_definition`, `lsp_hover`, `lsp_references`, `skill_manage`, `task_collect`, `task`, `todo`, `web_extract_browser`, `web_extract`, `web_search` — a component no task triggers cannot be ablated: a zero delta over an unreached tool is not evidence, only an unmeasured one.
+
 ## Per task
 
 | Task | `build` | `limited` | `plan` |
 | --- | --- | --- | --- |
-| `average-compile` (t1) | 2/2 | 2/2 | 0/2 |
-| `breadth-fixes` (t3) | 2/2 | 0/2 | 0/2 |
-| `count-off-by-one` (t1) | 2/2 | 2/2 | 0/2 |
-| `coupled-api` (t3) | 2/2 | 0/2 | 0/2 |
-| `dedupe` (t1) | 2/2 | 2/2 | 0/2 |
-| `duration-spec` (t3) | 2/2 | 0/2 | 0/2 |
-| `expr-eval` (t3) | 1/2 | 0/2 | 0/2 |
-| `merge-inversions` (t3) | 2/2 | 2/2 | 0/2 |
-| `parse-seconds` (t1) | 2/2 | 2/2 | 0/2 |
-| `reverse-words` (t1) | 2/2 | 2/2 | 0/2 |
-| `rollback` (t3) | 2/2 | 0/2 | 0/2 |
-| `roman` (t1) | 2/2 | 2/2 | 0/2 |
-| `t2-inventory` (t2) | 2/2 | 1/2 | 0/2 |
-| `t2-ledger` (t2) | 2/2 | 0/2 | 0/2 |
-| `t2-report` (t2) | 2/2 | 2/2 | 0/2 |
-| `t3-boundary` (t3) | 2/2 | 2/2 | 0/2 |
-| `t3-cache` (t3) | 2/2 | 1/2 | 0/2 |
-| `t3-extension` (t3) | 2/2 | 2/2 | 0/2 |
+| `average-compile` (t1) | 2/2 · steps 5 (5–5) · empty calls empty not recorded | 2/2 · steps 3 (3–3) · empty calls empty not recorded | 0/2 · steps 4 (3–4) · empty calls empty not recorded |
+| `breadth-fixes` (t3) | 2/2 · steps 7 (7–7) · empty calls empty not recorded | 0/2 · steps 3 (3–3) · empty calls empty not recorded | 0/2 · steps 7 (6–7) · empty calls empty not recorded |
+| `count-off-by-one` (t1) | 2/2 · steps 7 (5–7) · empty calls empty not recorded | 2/2 · steps 3 (3–3) · empty calls empty not recorded | 0/2 · steps 3 (3–3) · empty calls empty not recorded |
+| `coupled-api` (t3) | 2/2 · steps 21 (9–21) · empty calls empty not recorded | 0/2 · steps 3 (3–3) · empty calls empty not recorded | 0/2 · steps 6 (5–6) · empty calls empty not recorded |
+| `dedupe` (t1) | 2/2 · steps 5 (5–5) · empty calls empty not recorded | 2/2 · steps 3 (3–3) · empty calls empty not recorded | 0/2 · steps 5 (3–5) · empty calls empty not recorded |
+| `duration-spec` (t3) | 2/2 · steps 24 (11–24) · empty calls empty not recorded | 0/2 · steps 3 (3–3) · empty calls empty not recorded | 0/2 · steps 8 (5–8) · empty calls empty not recorded |
+| `expr-eval` (t3) | 1/2 · steps 13 (5–13) · empty calls empty not recorded | 0/2 · steps 3 (3–3) · empty calls empty not recorded | 0/2 · steps 7 (4–7) · empty calls empty not recorded |
+| `merge-inversions` (t3) | 2/2 · steps 27 (12–27) · empty calls empty not recorded | 2/2 · steps 3 (3–3) · empty calls empty not recorded | 0/2 · steps 4 (4–4) · empty calls empty not recorded |
+| `parse-seconds` (t1) | 2/2 · steps 7 (6–7) · empty calls empty not recorded | 2/2 · steps 3 (3–3) · empty calls empty not recorded | 0/2 · steps 5 (2–5) · empty calls empty not recorded |
+| `reverse-words` (t1) | 2/2 · steps 5 (5–5) · empty calls empty not recorded | 2/2 · steps 3 (3–3) · empty calls empty not recorded | 0/2 · steps 4 (4–4) · empty calls empty not recorded |
+| `rollback` (t3) | 2/2 · steps 24 (20–24) · empty calls empty not recorded | 0/2 · steps 3 (3–3) · empty calls empty not recorded | 0/2 · steps 5 (4–5) · empty calls empty not recorded |
+| `roman` (t1) | 2/2 · steps 5 (5–5) · empty calls empty not recorded | 2/2 · steps 3 (3–3) · empty calls empty not recorded | 0/2 · steps 4 (3–4) · empty calls empty not recorded |
+| `t2-inventory` (t2) | 2/2 · steps 8 (5–8) · empty calls empty not recorded | 1/2 · steps 3 (3–3) · empty calls empty not recorded | 0/2 · steps 6 (4–6) · empty calls empty not recorded |
+| `t2-ledger` (t2) | 2/2 · steps 7 (6–7) · empty calls empty not recorded | 0/2 · steps 3 (3–3) · empty calls empty not recorded | 0/2 · steps 6 (5–6) · empty calls empty not recorded |
+| `t2-report` (t2) | 2/2 · steps 5 (5–5) · empty calls empty not recorded | 2/2 · steps 3 (3–3) · empty calls empty not recorded | 0/2 · steps 4 (3–4) · empty calls empty not recorded |
+| `t3-boundary` (t3) | 2/2 · steps 11 (5–11) · empty calls empty not recorded | 2/2 · steps 3 (3–3) · empty calls empty not recorded | 0/2 · steps 4 (3–4) · empty calls empty not recorded |
+| `t3-cache` (t3) | 2/2 · steps 7 (5–7) · empty calls empty not recorded | 1/2 · steps 3 (3–3) · empty calls empty not recorded | 0/2 · steps 5 (4–5) · empty calls empty not recorded |
+| `t3-extension` (t3) | 2/2 · steps 6 (5–6) · empty calls empty not recorded | 2/2 · steps 3 (3–3) · empty calls empty not recorded | 0/2 · steps 4 (2–4) · empty calls empty not recorded |
 
 The process (roadmap F4)
   What the run did, from its trajectory — not what it achieved, which is the grade above.

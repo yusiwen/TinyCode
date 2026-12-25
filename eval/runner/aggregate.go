@@ -90,6 +90,10 @@ type configSummary struct {
 	EmptyCalls     *int                      `json:"empty_calls,omitempty"`
 	Tools          map[string]int            `json:"tools,omitempty"`
 	MissingRecords int                       `json:"missing_records"`
+	// FailureClasses is how many attempts ended in each class of roadmap F5's
+	// closed list (failureClasses). Every class is present; zero is a fact about
+	// the corpus. Nil on a baseline written before the classification existed.
+	FailureClasses map[string]int `json:"failure_classes,omitempty"`
 	// Killed counts the attempts the runner's wall-clock bound stopped. They are
 	// failures, and they are left out of the median and per-solved rows: their
 	// steps and tokens are a prefix, not a result (issue #336).
@@ -147,6 +151,12 @@ type taskDifficulty struct {
 type knobs struct {
 	LimitedBudget  int `json:"limited_budget,omitempty"`
 	TimeoutSeconds int `json:"timeout_seconds,omitempty"`
+	// MaxSteps is the step budget each configuration ran with: a variant's
+	// explicit value, or the agent's built-in default for its mode. It is a map
+	// because arms can legitimately have different budgets (the F5 ablation runs
+	// 50/150/300), and a comparison across two different budgets measured two
+	// experiments.
+	MaxSteps map[string]int `json:"max_steps,omitempty"`
 }
 
 // baselineReport is what gets committed.
@@ -187,6 +197,16 @@ func summarise(results []runResult, configs []configuration) (baselineReport, er
 		seenReps[result.Rep] = true
 	}
 	report.Reps = len(seenReps)
+
+	// Every attempt carries its class, including an attempt from a record written
+	// before the field existed; the summary and the per-attempt rows never
+	// disagree because both go through failureClassOf.
+	for i := range results {
+		if results[i].FailureClass == "" {
+			results[i].FailureClass = failureClass(results[i])
+		}
+	}
+	report.Results = results
 
 	for _, cfg := range configs {
 		summary := configSummary{
@@ -259,6 +279,7 @@ func summarise(results []runResult, configs []configuration) (baselineReport, er
 				tokens = append(tokens, result.Tokens)
 			}
 		}
+		summary.FailureClasses = failureClassCounts(results, cfg.Name)
 		summary.Tiers = summariseTiers(summary.Tasks)
 		summary.PassAtK = passAtK(byTask, report.Reps)
 		summary.TaskCount = len(taskNames)
@@ -568,10 +589,7 @@ func printMarkdown(w io.Writer, report baselineReport) {
 	fmt.Fprintf(w, "# The evaluation signal, measured\n\n")
 	fmt.Fprintf(w, "Generated %s. `TINYCODE_EVAL=1 go run ./eval/runner`\n\n", report.GeneratedAt)
 	fmt.Fprintf(w, "%d runs, %d repetitions per (configuration x task).\n\n", report.Runs, report.Reps)
-	if report.Knobs.LimitedBudget > 0 || report.Knobs.TimeoutSeconds > 0 {
-		fmt.Fprintf(w, "Knobs: `-limited-budget %d`, `-timeout %ds`.\n\n",
-			report.Knobs.LimitedBudget, report.Knobs.TimeoutSeconds)
-	}
+	printKnobs(w, report)
 
 	if len(report.Models) > 0 {
 		names := make([]string, 0, len(report.Models))
@@ -620,6 +638,7 @@ func printMarkdown(w io.Writer, report baselineReport) {
 	if len(report.AB) > 0 {
 		printAB(w, report.AB)
 	}
+	printFailureClasses(w, report)
 
 	// pass@k, which is the number a cost decision needs: a solved count says how
 	// many tasks fell, this says how likely one attempt is to fall (issue #339).
@@ -706,6 +725,7 @@ func printMarkdown(w io.Writer, report baselineReport) {
 			"A task whose measured band differs from its declared tier is a task whose label was a guess.\n")
 	}
 
+	printCoverage(w, report)
 	fmt.Fprintf(w, "\n## Per task\n\n| Task | %s |\n| --- |", strings.Join(columnNames(report.Configurations), " | "))
 	fmt.Fprintf(w, "%s\n", strings.Repeat(" --- |", len(report.Configurations)))
 	for index, cell := range firstConfiguration(report.Configurations).Tasks {
@@ -1193,4 +1213,67 @@ func hasProcess(results []runResult) bool {
 		}
 	}
 	return false
+}
+
+// printKnobs states the settings the run was produced with. The step budgets
+// are printed per configuration because that is how the runner records them: a
+// baseline whose arms had different budgets says so here (roadmap F5).
+func printKnobs(w io.Writer, report baselineReport) {
+	if report.Knobs.LimitedBudget <= 0 && report.Knobs.TimeoutSeconds <= 0 && len(report.Knobs.MaxSteps) == 0 {
+		return
+	}
+	var parts []string
+	if report.Knobs.LimitedBudget > 0 {
+		parts = append(parts, fmt.Sprintf("`-limited-budget %d`", report.Knobs.LimitedBudget))
+	}
+	if report.Knobs.TimeoutSeconds > 0 {
+		parts = append(parts, fmt.Sprintf("`-timeout %ds`", report.Knobs.TimeoutSeconds))
+	}
+	if len(report.Knobs.MaxSteps) > 0 {
+		var budgets []string
+		// In the report's configuration order, so a diff stays readable; a
+		// budget for a configuration not in the report is still printed.
+		seen := make(map[string]bool)
+		for _, cfg := range report.Configurations {
+			if budget, ok := report.Knobs.MaxSteps[cfg.Name]; ok {
+				budgets = append(budgets, fmt.Sprintf("`%s` %d", cfg.Name, budget))
+				seen[cfg.Name] = true
+			}
+		}
+		var rest []string
+		for name := range report.Knobs.MaxSteps {
+			if !seen[name] {
+				rest = append(rest, name)
+			}
+		}
+		sort.Strings(rest)
+		for _, name := range rest {
+			budgets = append(budgets, fmt.Sprintf("`%s` %d", name, report.Knobs.MaxSteps[name]))
+		}
+		parts = append(parts, "step budgets "+strings.Join(budgets, ", "))
+	}
+	fmt.Fprintf(w, "Knobs: %s.\n\n", strings.Join(parts, ", "))
+}
+
+// printFailureClasses renders F5's outcome classification: one row per class of
+// the closed list, one column per configuration, zeros included.
+func printFailureClasses(w io.Writer, report baselineReport) {
+	if len(report.Configurations) == 0 || len(report.Results) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "\n## Failure classes\n\n")
+	fmt.Fprintf(w, "Each attempt's outcome class (roadmap F5). `stop` says how the run ended and the grade says whether the work was done; the class is the outcome and separates a wrong fix from a harness error. Every class is printed, zero included: a class no attempt produced is a fact about the corpus, not an absence.\n\n")
+	fmt.Fprintf(w, "| Class | %s |\n| --- |", strings.Join(columnNames(report.Configurations), " | "))
+	fmt.Fprintf(w, "%s\n", strings.Repeat(" --- |", len(report.Configurations)))
+	for _, class := range failureClasses {
+		fmt.Fprintf(w, "| `%s` |", class)
+		for _, cfg := range report.Configurations {
+			counts := cfg.FailureClasses
+			if counts == nil {
+				counts = failureClassCounts(report.Results, cfg.Name)
+			}
+			fmt.Fprintf(w, " %d |", counts[class])
+		}
+		fmt.Fprintln(w)
+	}
 }
