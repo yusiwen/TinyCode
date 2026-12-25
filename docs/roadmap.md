@@ -56,8 +56,8 @@ larger D and E items, then G1/G2. B4 is **not** next: it was measured on 2026-10
 lost, so it reopens only under the three conditions its entry names — the first of which, *a corpus that
 defeats the baseline*, is what F5 and the step-budget ablation are about. The B7–B10 entries filed on
 2026-12-23 are the exceptions to that order: B7 and B8 are hours-to-days certainties about the tools and
-the prompt a run starts with, not bets, and B10 is a day of estimator work; they were recorded, not
-picked up.
+the prompt a run starts with — B8 also covers what a run is told when it reads a file, since #442 was
+folded into it — not bets, and B10 is a day of estimator work; they were recorded, not picked up.
 
 ### Status by entry
 
@@ -76,7 +76,7 @@ picked up.
 | B5 | Context management has a single strategy | Delivered — #306 |
 | B6 | Truncation is fixed, not budget-aware | Delivered — #304 |
 | B7 | Navigation has no position-free query, and no directory listing | Not started — #434 |
-| B8 | Project context reaches the primary agent only, is read from the working directory only, and has no cap | Not started — #435 |
+| B8 | Project context reaches the primary agent only, is read from the working directory only, is injected at startup only, and has no cap | Not started — #435 |
 | B9 | Compaction writes free prose with no anchors | Not started — #436 |
 | B10 | The compaction trigger rests on a fixed default and a `len/4` estimator | Not started — #437 |
 | C1 | No checkpoint and no undo | Delivered — #234 |
@@ -537,25 +537,62 @@ pinned to the tree of the day each was filed.
 - **Effort**: ~2–4 d for a glob/list tool and the explore permission; a day or two more for a symbol
   query with a non-LSP fallback.
 
-### B8 — Project context reaches the primary agent only, is read from the working directory only, and has no cap
+### B8 — Project context reaches the primary agent only, is read from the working directory only, is injected at startup only, and has no cap
 
 - **Filed**: [#435](https://github.com/yusiwen/TinyCode/issues/435) — 2026-12-23, not started.
-- **Gap**: three defects on the one path that decides what a run knows about the project. (1) A
+  [#442](https://github.com/yusiwen/TinyCode/issues/442) (per-read injection) was folded into this entry
+  as S4–S6 on 2026-12-25.
+- **Gap**: four defects on the one path that decides what a run knows about the project. (1) A
   sub-agent is injected with neither `<project-context>` nor the skills index: both are appended to the
   primary agent's config, while `tool/` copies the registry entry for the sub-agent, which carries
   `explore`'s or `general`'s built-in prompt instead. (2) The context file is read from the working
   directory only — no ancestor walk, no nested merge — and returned whole, with no length limit: a
   144 KB `CODEBASE.md` under one of the three names is injected into every request verbatim. (3) The
-  synchronous sub-agent timeout is a package constant (120 s) with no config key.
+  synchronous sub-agent timeout is a package constant (120 s) with no config key. (4) The context is
+  injected only at composition time: reading a file says nothing about the instructions that govern its
+  directory, so on a monorepo a run working inside `services/billing/` never sees
+  `services/billing/AGENTS.md`. And once S2 merges nested files at startup, every subtree's file becomes
+  a per-request cost whether or not the run touches that subtree — the per-read path avoids both.
 - **Evidence**: `internal/compose/compose.go:175-185` (injection, `aCfg` only); `tool/task.go:150-163`
   (`subCfg := *cfg`, no `SystemPrompt` copy) and `tool/task.go:14-20` (`syncTaskTimeoutDefault`);
   `agent/agent.go:338-349` (`New`'s generic default prompt); `agent/config.go:125-155` (the sub-agents'
   own prompts); `internal/compose/helpers.go:16-25` (`projectContext()`, `filepath.Join(".", name)`);
-  `grep -rn 'TaskTimeout' config/` → 0.
+  `tool/filesystem.go:60-125` (`ReadFile` returns the line header and the window only; `readSandboxed`
+  is shared with `tool/edit.go:97`, `tool/apply_patch.go:96`, `tool/overwrite.go:65` — no directory
+  instruction lookup); `grep -rn 'TaskTimeout' config/` → 0.
 - **Already present**: the loader, its four tests (precedence included), and the skill index — the
   wiring exists and stops one hop short.
-- **Effort**: ~0.5 d for the sub-agent inheritance and the timeout key; ~2–3 d for layering with a cap
-  and its tests.
+- **S1 — sub-agent inheritance**: a sub-agent run gets the same `<project-context>` and skills index as
+  the primary, injected where the primary's is.
+- **S2 — layered loader and cap**: ancestor and current directory both apply, nearest wins, and the
+  injected context is bounded by a named cap that the request shows.
+- **S3 — timeout knob**: `task_timeout` as a config key, defaulting to today's 120 s.
+- **S4 — per-read discovery** (from #442): `read_file` walks from the read file's directory up to the
+  project root for `AGENTS.md` / `CLAUDE.md` / `.tinycode.md` and prepends the nearest
+  not-yet-injected file(s) to that tool result as a bounded block headed by its path — not as a system
+  message, so the block stays tied to the path it governs and truncates with the read result. The write
+  tools share `readSandboxed` but do not return file content; scoping them is not part of S4.
+- **S5 — once per directory per run** (from #442): the run records which directories were injected, so a
+  second read under `sub/` does not repeat the block; the record survives compaction (`/keep <path>` is
+  the precedent), and a resumed session may re-inject rather than trust a stale flag.
+- **S6 — per-read cap, switch and sub-agents** (from #442): a named per-block cap (e.g. 4 KiB, truncated
+  with a visible marker) and a `per_read_context: false` config switch to turn per-read injection off
+  while leaving the startup injection unchanged; `explore` and `general` call the same `read_file`, so
+  they get it for free — asserted, not assumed.
+- **Boundary**: B7 (#434) owns position-free navigation — knowing which directories exist; this entry
+  owns which instructions apply to a path, at startup and on read. #442 kept the two paths in separate
+  issues and said they should be merged if B8 S2 lands as on-read loading rather than a startup merge;
+  folded here, S4–S6 cannot be built twice.
+- **Acceptance**: a `MockLLM` test asserts the sub-agent's first request carries `<project-context>` and
+  the skills index; a root and a subdirectory `AGENTS.md` both apply with the nearest winning; a context
+  larger than the cap is truncated with a visible marker; reading `sub/a.go` returns the `sub` block,
+  reading `sub/b.go` in the same run does not repeat it, and reading `top.go` returns only the root
+  file; a `per_read_context: false` setting removes the per-read block and leaves the startup injection
+  unchanged; the per-read block survives a compaction that keeps the read in context, or is re-injected,
+  and the chosen behaviour is asserted; an `explore` sub-agent's `read_file` result carries the block;
+  changing `task_timeout` changes the deadline.
+- **Effort**: ~0.5 d for S1 and S3; ~2–3 d for S2 with its tests; ~1.5 d for S4–S6 (S4–S5 ~1 d, S6
+  ~0.5 d).
 
 ### B9 — Compaction writes free prose with no anchors
 
@@ -1027,7 +1064,8 @@ the skills index into the system prompt inside a `<project-context>` block. Four
 including precedence when both files exist (`internal/compose/compose_test.go:21-67`). **No work item**
 for the capability itself. The residual, much narrower gap is recorded as **B8** (#435): the primary
 agent gets the context, a sub-agent does not; the file is read from the working directory only — never
-walking upward, never merging nested files; and there is no cap on its size. The delta row below is the
+walking upward, never merging nested files; it is injected at startup only, never when a file is read;
+and there is no cap on its size. The delta row below is the
 one this entry used to point at without one existing.
 
 ---
@@ -1420,7 +1458,7 @@ above records the real gap. The differences, so the overstated version is not re
 | C4 | "no hooks or lifecycle events" | In-process tool-before, tool-after and per-step callbacks exist; configurable hooks and session lifecycle events do not |
 | C5 | "no feeding of failures back to the model" | Compile-level LSP deltas *are* appended to write results; only test failures are not fed back |
 | E4 | — | Correct, but `tlog`'s `"trace"` is a log level, not tracing |
-| E5 | "project instruction files are not loaded" | Refuted outright — they are loaded (`internal/compose/compose.go:175-185`). The narrower residual, recorded as B8: sub-agents do not receive the context, it is read from the working directory only, and it has no size cap |
+| E5 | "project instruction files are not loaded" | Refuted outright — they are loaded (`internal/compose/compose.go:175-185`). The narrower residual, recorded as B8: sub-agents do not receive the context, it is read from the working directory only, it is injected at startup only, and it has no size cap |
 
 Two counting errors in the source report are also worth recording:
 
