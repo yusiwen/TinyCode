@@ -13,6 +13,17 @@ written to stand alone; the entries below it are the full record.
 
 ## Unreleased
 
+### The fault smoke run: the harness survives all five faults, at a cost
+
+Roadmap F7's smoke run (2026-12-26, 20 tasks × 6 arms × 2 reps = 240 attempts, 19.3M tokens, `deepseek-flash`,
+report in `eval/robustness/`): the clean arm solved 20/20 and **every fault arm also solved 20/20**, so the
+registered rule (name a defect only when the clean arm solves and the fault arm does not) names no defect.
+What moved is cost — tokens per solved task: clean 102 033; `empty_success` 284 921; `provider_429` 206 495;
+`run_tests_unparseable` 163 310; `bash_timeout` 100 389; `read_file_truncated` 107 238. The corpus solves
+everything cleanly, so it has no rung for a fault to cost a solve — the same no-negative-cases constraint
+F4's rubric study met. docs/eval.md §When a tool fails now carries the per-arm table; the roadmap F7 row
+is Delivered.
+
 ### The module task set has a fingerprint, so a comparison cannot silently change it
 
 `report.Corpus` used to be recorded for repository tasks only, so adding or editing a task in

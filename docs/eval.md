@@ -364,8 +364,29 @@ the fault arm does not. The report prints the per-arm table under **When a tool 
 in each row, with the smoke verdict naming the tasks a fault arm lost and the clean arm solved — or saying
 that no fault arm lost one.
 
-No fault arm has been run in this tree yet: the table above is the contract the report fills, and the paid
-smoke run is the first thing that will put numbers in it.
+**The 2026-12-26 smoke run.** 20 tasks × 6 arms × 2 repetitions = 240 attempts, 19 287 769 tokens on
+`deepseek-flash`; the report is [`eval/robustness/BASELINE.md`](../eval/robustness/BASELINE.md). The clean
+arm ran beside every fault arm in the same session:
+
+| Arm | Solved | Pass rate | vs clean | Median steps | Tokens per solved task |
+| --- | --- | --- | --- | --- | --- |
+| `clean` | 20/20 | 100% [100–100] | — | 6 | 102 033 |
+| `bash_timeout` | 20/20 | 100% [100–100] | +0 | 8 | 100 389 |
+| `run_tests_unparseable` | 20/20 | 100% [100–100] | +0 | 7 | 163 310 |
+| `read_file_truncated` | 20/20 | 100% [100–100] | +0 | 6 | 107 238 |
+| `provider_429` | 20/20 | 100% [100–100] | +0 | 5 | 206 495 |
+| `empty_success` | 20/20 | 100% [100–100] | +0 | 14 | 284 921 |
+
+**The smoke verdict names no defect**: every fault arm solved every task the clean arm solved, so the
+rule's condition (clean solves, fault arm does not) never fired — the harness survives all five faults on
+this corpus. What the faults did move is cost: the clean arm's 102 033 tokens per solved task become
+284 921 under `empty_success` (the write tools claim success and do nothing, so the model verifies and
+retries), 206 495 under `provider_429` (the retried request is paid for), 163 310 under
+`run_tests_unparseable`, and the other two stay in the clean arm's range.
+
+The corpus cannot show a solve-rate difference for a fault: the clean arm solves all 20 tasks, so a fault
+arm has no lower rung to fall to. A fault that actually costs a solve needs a corpus with failing tasks —
+the same constraint F4's rubric study ran into (no negative cases).
 
 ## A/B variants
 

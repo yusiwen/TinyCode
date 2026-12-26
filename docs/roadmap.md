@@ -19,9 +19,9 @@ harness does not yet have (see *Provenance and method*).
 
 | State | Entries | Note |
 | :--- | ---: | :--- |
-| Delivered | 33 | the entry's **Picked up** line names the issue that landed it |
+| Delivered | 34 | the entry's **Picked up** line names the issue that landed it |
 | Refuted | 1 | E5 — the capability exists, recorded so it is not re-filed |
-| In progress | 3 | H4's S1–S3 delivered and S4 filed (#431); F6's report side landed, F7's fault injection landed; both paid measurements are not yet run |
+| In progress | 2 | H4's S1–S3 delivered and S4 filed (#431); F6's report side landed, its paid model-axis run is not run |
 | Not started | 13 | verified gaps; B7, B8, B9 and B10 name a filed issue, the other nine have none |
 | **Total** | **50** | counted by the command below the table |
 
@@ -36,9 +36,9 @@ grep -Ec '^[|] [A-H][0-9] [|] .* [|] (Delivered —|Refuted|In progress|Not star
 ```
 
 **Open work**: H4's S1–S3 are delivered; S4 is filed as
-[#431](https://github.com/yusiwen/TinyCode/issues/431) and not started. F6 and F7 are in progress on the
-report side only: their paid measurements — a model-axis run and a fault-injection smoke test — have not
-been made. B7–B10 were filed on 2026-12-23 (B7 #434, B8 #435, B9 #436, B10 #437) and are records,
+[#431](https://github.com/yusiwen/TinyCode/issues/431) and not started. F6 is in progress on the report
+side only: its paid model-axis run has not been made. B7–B10 were filed on 2026-12-23 (B7 #434, B8 #435,
+B9 #436, B10 #437) and are records,
 not commitments. Off-roadmap work still open is
 [#302](https://github.com/yusiwen/TinyCode/issues/302) — B1's remaining slice, the Hindsight adapter's
 contract against a real deployment. Steering input while a run streams
@@ -50,9 +50,9 @@ finished capability.
 
 **Next, by the reading order**: the first half of that order has been delivered — C4 (the hooks bundle),
 C5, C3, C6 and F1 all landed after it was written — so it is a record of the order, not a plan. What is
-left is the thirteen *Not started* entries plus the three in progress — H4's S4
-([#431](https://github.com/yusiwen/TinyCode/issues/431)), F6's model-axis run and F7's fault-injection
-smoke run — then the larger D and E items, then G1/G2. B4 is **not** next: it was measured on 2026-10-28 and the injected map
+left is the thirteen *Not started* entries plus the two in progress — H4's S4
+([#431](https://github.com/yusiwen/TinyCode/issues/431)) and F6's model-axis run — then the larger D and
+E items, then G1/G2. B4 is **not** next: it was measured on 2026-10-28 and the injected map
 lost, so it reopens only under the three conditions its entry names — the first of which, *a corpus that
 defeats the baseline*, is what F5 and the step-budget ablation are about. The B7–B10 entries filed on
 2026-12-23 are the exceptions to that order: B7 and B8 are hours-to-days certainties about the tools and
@@ -106,7 +106,7 @@ folded into it — not bets, and B10 is a day of estimator work; they were recor
 | F4 | The evaluation grades outcomes, never the process | Delivered — #360 |
 | F5 | An attempt's failure has no class, and the tool coverage is unrecorded | Delivered — #366 |
 | F6 | Every number is one model under one scaffold | In progress — #367 |
-| F7 | Robustness is not measured | In progress — #368 |
+| F7 | Robustness is not measured | Delivered — #368 |
 | G1 | Delegation is two levels deep | Not started |
 | G2 | Sub-agent output is not streamed to the UI | Not started |
 | H1 | No i18n | Delivered — #350 |
@@ -1308,9 +1308,13 @@ says how to record and refresh one — and a
   the named tool (or, for `provider_429`, the OpenAI-compatible provider's HTTP transport inside its retry
   loop), refused at composition for an unknown name or tool; the runner's `-fault-*` flags add the clean
   arm plus one arm per fault in one session, name the faults in the header and print the per-arm table
-  and the smoke verdict under **When a tool fails**. **Not yet run**: the smoke-test run (one fault per
-  arm, clean arm included) is paid and has not been made; `docs/eval.md` §When a tool fails carries the
-  contract.
+  and the smoke verdict under **When a tool fails**. **Delivered 2026-12-26** with the smoke run: 20 tasks
+  × six arms × 2 reps = 240 attempts, 19 287 769 tokens, and every arm solved **20/20** — the smoke verdict
+  names no defect (the rule's condition, clean solves and the fault arm does not, never fired). What moved
+  is cost: tokens per solved task 102 033 (clean) → 284 921 (`empty_success`), 206 495 (`provider_429`),
+  163 310 (`run_tests_unparseable`), with `bash_timeout` and `read_file_truncated` in the clean arm's
+  range. The report is [`eval/robustness/BASELINE.md`](../eval/robustness/BASELINE.md); the corpus solves
+  everything cleanly, so it has no rung for a fault to cost a solve.
 - **Filed**: [#368](https://github.com/yusiwen/TinyCode/issues/368) — 2026-11-19, not started.
 - **Gap**: every corpus task assumes the tools work — `bash` returns an exit code the model can read,
   `run_tests` returns a parseable summary, `read_file` returns the bytes — so the measurement is of an
